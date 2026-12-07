@@ -69,6 +69,7 @@ old top-level names (`tg build`, `tg push`, …) still work but are no longer li
 | `./tg web --pr=<n>` | serve the site CI built for pull request n on `localhost:2xxxx` (its own origin); PR builds include alpha mods and show them in the install list and mod catalog |
 | `./tg adb [--scan]` | enable ADB over USB (only the firmware's known command; `--scan` also tries unknown ones), then connects (permissive, as every connection) |
 | `./tg status` / `./tg doctor` | what is installed and running / read-only checks of this machine's tools and the goggles |
+| `./tg dev panel --dir=<mod checkout>` | build a standalone web panel into `out/panels/<id>` |
 | `./tg dev push [mod...] [--experimental] [--pr=<n>] [--verbose]` | install the working tree (or a PR's CI bundle) to RAM (a reboot undoes it), wait for health. For a working-tree build, beta mods are included by default and `--experimental` includes alpha mods. A running session switches to the new version in place (no stock UI, no settle wait) unless tgd itself changed. Progress lines carry the seconds since the command started; `--verbose` lists every built file |
 | `./tg dev push --undo` | end the RAM try now, as a restart would: stock UI back, the version on `/vendor` current again |
 | `./tg install [--mods=a,b] [--boot-start] [--pr=<n>] [--replace-natartos]` | real install on `/vendor`; `--replace-natartos`: the one-time migration from natartos (removes it and its leftovers; the web app always does it) |

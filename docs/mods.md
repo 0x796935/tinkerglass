@@ -161,7 +161,7 @@ device-native mod code runs with device privileges.
               "style": { "type": "enum", "label": "Style", "default": "Calm", "options": ["Calm", "Lively"] } },
   "data": { "image": { "label": "Picture", "accept": "image/*", "file": "pic.jpg", "max_kb": 2048 } },
   "home": { "glyph": "settings", "idle": "Off", "card": true, "footer": "Mine" },  // see Home below
-  "web": { "panel": "web/Panel.svelte" } // first-party mods only
+  "web": { "panel": "web/Panel.svelte" }
 }
 ```
 

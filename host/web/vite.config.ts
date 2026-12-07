@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { buildVersion } from "../cli/src/build.ts";
+import { livePanels } from "../cli/src/panel-dev.ts";
 import { modProxy } from "../cli/src/proxy-dev.ts";
 
 const repo = fileURLToPath(new URL("../..", import.meta.url));
@@ -19,6 +20,7 @@ const bundleSha256 = existsSync(bundle) ? createHash("sha256").update(readFileSy
 export default defineConfig({
   plugins: [
     modProxy(),
+    livePanels(repo, JSON.parse(process.env.TG_LIVE_PANEL_MODS ?? "[]"), process.env.TG_LIVE_BUNDLE_DIR),
     sveltekit({
       adapter: adapter({ strict: true }),
       paths: { base: (process.env.TG_BASE ?? "") as "" | `/${string}` },

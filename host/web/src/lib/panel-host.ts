@@ -1,4 +1,5 @@
 import { device } from "#core/contract.ts";
+import type { FileEntry } from "#core/bundle.ts";
 import type { Manifest } from "#core/mod/manifest.ts";
 
 export interface PanelVideo {
@@ -26,23 +27,12 @@ const has = (value: object, key: string) => Object.hasOwn(value, key);
 const MAX_PENDING = 8;
 const MAX_VIDEO_BYTES = 4 * 1024 * 1024;
 
-export function isDeclaredPanelAsset(manifest: Manifest, path: string): boolean {
-  if (path.length > device.limits.max_path || !/^[A-Za-z0-9._/-]+$/.test(path) ||
-      path.split("/").some((part) => !part || part === "." || part === "..")) return false;
-  return (manifest.assets ?? []).some((pattern) => {
-    let expression = "";
-    for (let i = 0; i < pattern.length; i++) {
-      const char = pattern[i];
-      if (char === "*" && pattern[i + 1] === "*") {
-        i++;
-        if (pattern[i + 1] === "/") { i++; expression += "(?:.*/)?"; }
-        else expression += ".*";
-      } else if (char === "*") expression += "[^/]*";
-      else if (char === "?") expression += "[^/]";
-      else expression += char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    }
-    return new RegExp(`^${expression}$`).test(path);
-  });
+export function installedPanelAsset(id: string, files: FileEntry[], path: string): FileEntry | undefined {
+  if (!path.startsWith("assets/") || path.length > device.limits.max_path ||
+      !/^[A-Za-z0-9._/-]+$/.test(path) ||
+      path.split("/").some((part) => !part || part === "." || part === "..")) return undefined;
+  return files.find((file) => file.path === `mods/${id}/${path}` &&
+    file.size <= device.limits.ram_bytes && file.mode === "0644" && file.label === "file");
 }
 
 /** The panel operations of one installed mod, scoped to its manifest; panels may use all of them. */

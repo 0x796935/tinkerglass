@@ -1,8 +1,3 @@
-<script module lang="ts">
-  /** The settings this panel shows itself; the mod card's form leaves them out. */
-  export const handles = ["font", "icons", "goggles_font"];
-</script>
-
 <script lang="ts">
   // osd_fonts: two parts, two sections. The flight controller's overlay: its typeface and its symbols,
   // independently, and any font file turned into a text layer (.dpf). The goggles' own readouts: one

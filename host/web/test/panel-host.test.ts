@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { validateManifest } from "../../core/src/mod/manifest.ts";
-import { isDeclaredPanelAsset, PanelHost, type PanelOperations, type PanelVideo } from "../src/lib/panel-host.ts";
+import { installedPanelAsset, PanelHost, type PanelOperations, type PanelVideo } from "../src/lib/panel-host.ts";
 
 function fixture(openVideo?: () => Promise<PanelVideo>) {
   const manifest = validateManifest({
@@ -136,18 +136,14 @@ test("panel operations are scoped to declared settings and slots", async () => {
   } finally { await f.host.close(); f.port.close(); }
 });
 
-test("panel asset access requires a safe path matching manifest globs", () => {
-  const manifest = validateManifest({
-    schema: 3, id: "alpha", name: "Alpha", version: "1.0.0", summary: "test",
-    platforms: { zv902: "1.0.1600" },
-    sdk: "^1.0.0", build: { bins: { tool: { src: ["main.c"] } } },
-    assets: ["assets/*.dpf", "assets/**/goggles-?.ofa"],
-  });
-  assert.equal(isDeclaredPanelAsset(manifest, "assets/text-inav.dpf"), true);
-  assert.equal(isDeclaredPanelAsset(manifest, "assets/goggles-atkinson.ofa"), false);
-  assert.equal(isDeclaredPanelAsset(manifest, "assets/nested/goggles-a.ofa"), true);
-  for (const path of ["../secret", "assets/../secret.dpf", "/assets/file.dpf", "assets/file.ofa"])
-    assert.equal(isDeclaredPanelAsset(manifest, path), false, path);
+test("panel assets use indexed installed paths, including flattened source globs", () => {
+  const entry = { path: "mods/alpha/assets/foo.dpf", size: 1, sha256: "0".repeat(64),
+    mode: "0644" as const, label: "file" as const };
+  assert.equal(installedPanelAsset("alpha", [entry], "assets/foo.dpf"), entry);
+  for (const path of ["assets/subdir/foo.dpf", "../secret", "assets/../foo.dpf", "/assets/foo.dpf", "assets/other.dpf"])
+    assert.equal(installedPanelAsset("alpha", [entry], path), undefined, path);
+  assert.equal(installedPanelAsset("beta", [entry], "assets/foo.dpf"), undefined);
+  assert.equal(installedPanelAsset("alpha", [{ ...entry, label: "exec" }], "assets/foo.dpf"), undefined);
 });
 
 test("video uses one bounded read and closes on panel teardown", async () => {

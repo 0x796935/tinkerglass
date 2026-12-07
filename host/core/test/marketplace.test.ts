@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { sha256Hex, type Bundle, type BundleMod, type FileEntry } from "../src/bundle.ts";
 import { validateManifest } from "../src/mod/manifest.ts";
-import { makePlan, platformUpdateFor, resolveSelection } from "../src/plan.ts";
+import { makePlan, platformDowngradeFor, platformUpdateFor, resolveSelection } from "../src/plan.ts";
 import { githubModSource } from "../src/mod/source.ts";
 import { device, firmwareInfo } from "../src/contract.ts";
 import type { Device } from "../src/device.ts";
@@ -81,6 +81,20 @@ test("platform update keeps independently installed mods out of removal suggesti
   assert.equal(update?.to, "0.2.0");
   assert.deepEqual(update?.gone, []);
   assert.equal(platformUpdateFor({ ...status, version: "0.3.0" }, bundle([])), null);
+});
+
+test("platform downgrade ignores independent mods but detects older core modules", () => {
+  const status = { version: "0.3.0", mods: [
+    { id: "core.menu", version: "1.0.0", kind: "core" as const },
+    { id: "alpha", version: "2.0.0", kind: "mod" as const },
+  ] };
+  const downgrade = platformDowngradeFor(status, bundle([]));
+  assert.equal(downgrade?.to, "0.2.0");
+  assert.deepEqual(downgrade?.gone, []);
+  assert.equal(platformDowngradeFor({ ...status, version: "0.2.0" }, bundle([])), null);
+  assert.equal(platformDowngradeFor({ ...status, version: "0.2.0", mods: [
+    { id: "core.menu", version: "2.0.0", kind: "core" },
+  ] }, bundle([]))?.core, true);
 });
 
 test("GitHub mod URLs may name the repository freely; the ID comes from mod.json", () => {

@@ -123,11 +123,13 @@ Schema 3 mods can declare `web: { "panel": "web/Panel.svelte" }`. `Panel.svelte`
 component that takes a `client: PanelClient` prop (`import type { PanelClient } from
 "#tg/panel"`). For the packaged panel, add `web/index.html` as the Vite entry point; its script
 calls `connectPanel()` from `#tg/panel` in the iframe, mounts the component with the client, and
-may import shared styles from `#tg/panel.css`. Build and pack with:
+may import shared styles from `#tg/panel.css`.
 
 The in-tree Network and Screen Cast panels are legacy site-bundled panels, not standalone
-release panels. Their manifests do not declare `web.panel`; an app without those bundled
-panels shows generic settings instead.
+release panels. They use `web/LegacyPanel.svelte` and their manifests do not declare
+`web.panel`; an app without those bundled panels shows generic settings instead.
+
+Build and pack a standalone panel with:
 
 ```sh
 ./tg dev panel --dir=../tinkerglass-mod-my_mod
@@ -136,7 +138,8 @@ panels shows generic settings instead.
 The client exposes `manifest`, `asset(path)`, `status()`, `getConfig()`,
 `setConfig(values)`, `readData(slot)`, `writeData(slot, bytes)`, `removeData(slot)`,
 `restart()`, `launch(menuIndex, args)` and `video.open/send/recv/close`. All operations are
-asynchronous. `asset` reads panel files and declared `assets/` files from the installed mod;
+asynchronous. `asset` reads panel files and indexed `assets/` files from the installed mod.
+Builds flatten source asset globs, so use `assets/<basename>` for installed assets;
 `restart()` asks the host to confirm before reloading the goggles' UI. A panel may call every operation;
 there are no per-panel permissions. Configuration keys, data slots and menu entries are limited to the mod's manifest;
 data and video payloads have size limits. Video is exclusive to one panel. Close

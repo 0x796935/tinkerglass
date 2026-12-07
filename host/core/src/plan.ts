@@ -338,3 +338,11 @@ export function downgradeFor(
   const d = diffInstalled(installed, bundle);
   return d?.older ? d.change : null;
 }
+
+/** Find platform downgrades without treating independently installed mods as removals. */
+export function platformDowngradeFor(
+  installed: { version?: string; mods?: { id: string; version: string; kind: "core" | "mod" }[] },
+  bundle: Bundle,
+): Update | null {
+  return downgradeFor({ ...installed, mods: installed.mods?.filter((mod) => mod.kind === "core") }, bundle);
+}

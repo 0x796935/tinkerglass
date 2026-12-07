@@ -4,7 +4,7 @@ import { prerelease, valid } from "semver";
 import { readModRelease } from "../../core/src/mod/release.ts";
 import { modImageType } from "../../core/src/mod/manifest.ts";
 import type { ModSource } from "../../core/src/mod/source.ts";
-import { parseAttestationBundle } from "../../core/src/mod-attestation.ts";
+import { parseAttestationBundle } from "../../core/src/mod/attestation.ts";
 import { bundleId, canonicalJson, MAX_BUNDLE_BYTES } from "./attest.ts";
 import { defaultDir, parseConfig, readConfigFile, type ProxyConfig } from "./config.ts";
 import { GITHUB_HOST, makeForge, type Forge, type ForgeAsset, type ForgeRelease } from "./forge.ts";

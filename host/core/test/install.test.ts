@@ -161,11 +161,22 @@ test("marketplace install, local RAM composition and removal preserve provenance
     async (source) => source.url === gammaSource.url ? gamma : release);
   assert.deepEqual(repeated.changes.map((change) => [change.id, change.action]),
     [["alpha", "keep"], ["gamma", "keep"], ["beta", "replace-with-local"]]);
-  writeFileSync(join(dev.root, "data/vendor/tinkerglass/config/alpha.conf"), "value=kept\n");
+  assert.ok(localSnapshot);
+  const temporary = await planMarketplace(platform, localSnapshot, [], ["gamma"], fw.version,
+    async () => release, async () => release,
+    [], (mod) => readInstalledLocalMod(localSnapshot, mod, (path) => localDev.pull(path)));
+  const priorCommands = localDev.commands.length;
+  const temporaryResult = await install(localDev, temporary.bundle, { mods: ["alpha", "beta"], bootStart: false },
+    { firmware: fw, target: "ram", log: quiet });
+  assert.equal(temporaryResult.ok, true, temporaryResult.error);
+  assert.equal((await readInstalledMods(localDev))?.ram, true);
+  assert.deepEqual((await readInstalledMods(localDev))?.mods.map((mod) => mod.id).sort(), ["alpha", "beta"]);
+  assert.ok(!localDev.commands.slice(priorCommands).some((cmd) => cmd.includes("mount -o remount,rw /vendor")));
+  writeFileSync(join(dev.root, "data/tinkerglass/config/alpha.conf"), "value=kept\n");
   const removal = await planMarketplace(platform, snapshot, [], ["alpha"], fw.version, async () => release, async () => release);
   const second = await install(dev, removal.bundle, { mods: [], bootStart: false }, { firmware: fw, target: "vendor", log: quiet });
   assert.equal(second.ok, true, second.error);
-  assert.equal(readFileSync(join(dev.root, "data/vendor/tinkerglass/config/alpha.conf"), "utf8"), "value=kept\n");
+  assert.equal(readFileSync(join(dev.root, "data/tinkerglass/config/alpha.conf"), "utf8"), "value=kept\n");
   assert.deepEqual((await readInstalledMods(dev))?.mods, []);
 });
 
@@ -201,7 +212,6 @@ test("ZIP mod installs unpacked panel and retains it through another install", a
   assert.equal(installed?.mods[0].local?.sha256, local.sha256);
   assert.ok(installed);
   const beta = validateManifest({ schema: 3, id: "beta", name: "Beta", version: "1.0.0", summary: "test",
-    platforms: { zv902: "1.0.1600" },
     sdk: "^1.0.0", platforms: { zv902: "*" }, build: { preload: { src: ["main.c"] } } });
   const betaBytes = new TextEncoder().encode("local beta");
   const betaFile: FileEntry = { path: "mods/beta/beta.so", sha256: await sha256Hex(betaBytes),

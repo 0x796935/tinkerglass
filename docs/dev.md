@@ -105,13 +105,15 @@ Builds include external checkouts regardless of maturity; install previews still
 alpha and beta mods.
 
 ```sh
+git clone https://github.com/example/tinkerglass-mod-sounds ./mods-external/sounds
 ./tg dev build
 ./tg dev push sounds
 ./tg web
 ./tg web --live-reload
 ```
 
-`tg web --live-reload` restarts after changes and retains the last successful bundle on a build
+The web development server watches mod checkouts under `mods/`, rebuilds and
+restarts after changes, and retains the last successful bundle on a build
 failure. The Mods page lists these local checkouts alongside remote mods. The
 browser reloads; deploying to the goggles is always manual. Building local mods
 needs the Android NDK; without it `tg web` skips them and serves this commit's CI
@@ -126,6 +128,18 @@ the app or reinstalling. Reloading resets panel state and closes its device sess
 The installed manifest still scopes the panel's `PanelClient` API. The install bundle
 rebuilds separately; local previews wait for a successful rebuild. Manifest and native
 edits still require rebuilding and deploying. Live reload never replaces repository-sourced panels.
+`tg web --build` builds a core-only static site; its mod catalog comes from the
+proxy. A supplied `--bundle` must also be core-only for a static build. `--bundle`
+and `--pr` use their supplied bundle/site instead of local sources. `--live-reload`
+is limited to the local development server.
+
+Remote mod details use `/mod/<host>/<owner>/<repo>/<tag>`. Static hosts must rewrite those
+paths to `fallback.html` without redirecting the browser. The build supplies Cloudflare
+Workers `_redirects` rules; other hosts need equivalent rewrites, including the configured
+`--base` path. Local checkout details use `/mod/local/<directory>`, or `/mod/local` when
+`mods/` itself is a checkout; those paths also need the rewrite. `tg web --pr` handles these
+paths itself.
+
 With installed mods, `tg dev push --preview` previews a temporary install.
 Repeat the command with `--confirm=<hash>` instead of `--preview`; changed
 files or device state invalidate the confirmation. The local web server offers

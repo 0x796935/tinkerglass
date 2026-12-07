@@ -128,6 +128,7 @@ working there; nothing of tinkerglass is validated on them and boot start is off
 | tgd install transaction, boot decisions, supervisor, fallback, RAM installs, directory tree | host tests (`device/runtime/tgd/test`, `host/core/test`) |
 | TS planner ↔ C index parser | host test |
 | Schema 3 platform / firmware compatibility gate | host-tested, including rejection before device operations; uses the build's fixed platform target, not device detection; **not yet validated** on hardware |
+| Retaining declared screenshots from local mod ZIPs across installs | host-tested; **not yet validated** on hardware |
 | ADB enable over DUML (`tg adb`) | **validated on hardware** |
 | SELinux mode detection and the host's permissive switch (busybox `devmem`) | **validated on hardware** (while enforcing, reading the mode is denied: that denial is what "enforcing" looks like) |
 | `tgd boot`'s permissive switch (I8) | **validated on hardware** (a normal boot switches before the modded UI; a charger boot and a BACK-bypassed boot write nothing and stay enforcing); host-tested against a fake `/dev/mem` |
@@ -169,7 +170,12 @@ working there; nothing of tinkerglass is validated on them and boot start is off
 | PC Display from the console's start: `tg dev open pcdisplay` starts the bridge, core.display hides the GUI plane, BACK ends it (bridge log "Back clicked", GUI plane restored, Home again) | **validated on hardware** (2026-12-07, permissive session); no PC connected, so the status pill's Ready, Serving and back to Ready is **not yet validated** |
 | Loader health reports: written at the first frame and at 10/20/30 s only, nothing in between (flash wear) | **validated on hardware** (2026-12-07): polling `run/health` every second for 60 s after a start showed changes at the first frame (about 7 s) and at 10, 20 and 30 s, and none in a later 40 s window |
 | PC Display: bridge, hardware decode, display output, BACK exit, also under enforcing | **validated on hardware** with eyepiece-pc 0.3 |
+| Marketplace installed-release metadata | **validated on hardware** with locally built fixture releases and synthetic GitHub metadata; the on-demand download path is **not yet validated** on hardware |
+| Marketplace installation and migration | host transaction tests and **validated on hardware** with locally built fixture archives and synthetic GitHub metadata; not tested against a real GitHub release |
+| Marketplace plans from a local development bundle | platform extraction and selection host-tested; **not yet validated** on hardware |
 | Local mods upgraded to schema 3 | manifests and release/preview selection host-tested; **not yet validated** on hardware |
+| Retaining panel-less local mods across temporary install plans | host-tested; **not yet validated** on hardware |
+| Local ZIP mod install, retained files and panels | host-tested; **not yet validated** on goggles |
 | Mod proxy and marketplace downloads | host-tested against a stubbed GitHub (`host/proxy/test`); **not yet validated** with a real private repository, deployed HTTPS browser or hardware; proxy credentials make accessible releases available to every proxy user |
 | Background mod: uploaded picture | **validated on hardware** |
 | Background presets (shipped JPEGs served by the mod), live refresh | host-tested (`mods/background/test`); **not yet validated** on hardware |

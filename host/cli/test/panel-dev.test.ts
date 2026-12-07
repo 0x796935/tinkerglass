@@ -6,8 +6,17 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { livePanels } from "../src/panel-dev.ts";
+import { buildPanelHtml } from "../src/panel-build.ts";
 
 const root = fileURLToPath(new URL("../../..", import.meta.url));
+
+test("in-tree mod panels build as standalone releases", async () => {
+  for (const id of ["background", "pcdisplay", "osd_fonts"]) {
+    const html = await buildPanelHtml(root, join(root, "mods", id));
+    assert.match(html, /<script type="module">/);
+    assert.doesNotMatch(html, /<script[^>]+src=/);
+  }
+});
 
 test("live panels rebuild as standalone HTML and invalidate stale install bundles", async () => {
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), "tg-panel-dev-test-")));

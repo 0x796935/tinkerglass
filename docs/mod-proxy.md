@@ -2,13 +2,12 @@
 
 Machine-readable API: [OpenAPI 3.1 JSON](../contract/mod-proxy.openapi.json). Set the server URL to include any deployment prefix.
 
-A pull-through cache and CORS proxy for github.com mod releases with a catalog: release identity, SHA-256, `mod.json`,
-download counts, stars and attestation bundles. No client uses it yet: neither the web app nor the CLI fetches mods or
-the catalog through it.
+A pull-through cache and CORS proxy for GitHub mod releases. The web app and CLI share its catalog,
+including repository releases, mod manifests, variant digests, download counts, stars and attestations.
 
-It is not an authority: no per-user auth, no signature verification. Whoever runs it can substitute releases, so a
-client must validate archives itself (`readModRelease`, the same code as install). Attestations are checked for
-structure and subject digest only; the proxy does not verify their signatures.
+The proxy does not authenticate catalog or archive readers and does not verify publisher signatures.
+Install clients validate archive contents and verify required GitHub Actions attestations locally;
+the proxy checks attestation structure and subject digest only.
 
 It fetches releases only from GitHub repositories with the `tinkerglass-mod` topic and serves only complete, valid mod
 releases. Before each upstream release lookup (including blob recovery), it checks the repository's topics; missing topics
@@ -24,9 +23,11 @@ node host/proxy/src/main.ts [--port=8787] [--host=127.0.0.1] [--dir=<dir>] [--co
 
 - `./tg web --local-proxy` runs one with the dev server (same `--proxy-*` options); plain `./tg web` starts none and
   passes the public proxy's URL, `public_url` in [`contract/mod-proxy.json`](../contract/mod-proxy.json), as
-  `VITE_TG_MOD_PROXY` (nothing in the app reads it yet).
+  `VITE_TG_MOD_PROXY`.
 - Prints `mod proxy at <url>/repos`. SIGINT/SIGTERM cancel outstanding upstream requests, close open
   connections (a stalled download does not delay exit), drain the refresh and exit 0.
+- `tg mod fetch` and `tg mod list` use a short-lived proxy by default. `--mod-proxy=<url>` points
+  them at a running proxy instead.
 - Default dir: `$XDG_CACHE_HOME/tinkerglass/mods` (unset or relative: `~/.cache/tinkerglass/mods`).
 - Binds loopback by default. The proxy has no client authentication. Anyone who can reach it can announce arbitrary
   repository paths, trigger metadata lookups and fetches for topic-tagged repositories using configured GitHub tokens,

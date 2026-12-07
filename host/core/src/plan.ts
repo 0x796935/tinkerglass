@@ -275,6 +275,14 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+/** Find platform updates without treating independently installed mods as removals. */
+export function platformUpdateFor(
+  installed: { version?: string; mods?: { id: string; version: string; kind: "core" | "mod" }[] },
+  bundle: Bundle,
+): Update | null {
+  return updateFor({ ...installed, mods: installed.mods?.filter((mod) => mod.kind === "core") }, bundle);
+}
+
 /** What installing `bundle` over the installed version changes, and whether that goes back to an
  * older tinkerglass version, an older mod or an older core module. Null when nothing differs. */
 function diffInstalled(

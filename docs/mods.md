@@ -19,7 +19,7 @@ several of these.
 | User data | `data` | upload slots in the app; stored in `data/<id>/` |
 | Files | `assets` | installed next to the code |
 | Code for another processor | `build.images` | a raw image among the assets (the radio's Cortex-M7; see `mods/analog`) |
-| A web panel | `web.panel` | first-party only |
+| A web panel | `web.panel` | sandboxed browser iframe from its installed release or live-reload checkout |
 
 A mod needs code inside the stock UI or a program (or both). Modules whose id starts with
 `core.` are first-party and always installed (display, menu, settings, hub); their run and data

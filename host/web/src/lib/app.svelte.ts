@@ -22,7 +22,7 @@ import { localPlatformBundle, planLocalMods, planMarketplace, planMarketplaceUpd
 import { modSource } from "#core/mod/source.ts";
 import { readLocalModRelease } from "#core/mod/compose.ts";
 import { detectLegacy, type LegacyInstall } from "#core/legacy.ts";
-import { defaultSelection, downgradeFor, platformDowngradeFor, updateFor, type Update } from "#core/plan.ts";
+import { defaultSelection, downgradeFor, platformDowngradeFor, platformUpdateFor, updateFor, type Update } from "#core/plan.ts";
 import { stayedEnforcing } from "#core/selinux.ts";
 import { isRunning } from "#core/session.ts";
 import { enableAdb, UsbClaimError } from "#core/usb.ts";
@@ -132,10 +132,10 @@ class App {
   get suspect() { return suspect(this.status); }
   /** what this site's bundle would change on the goggles (a new version, a changed mod), or null */
   get update(): Update | null {
-    if (localModIds.length) return null;
-    if (this.bundle && this.bundle.meta.mods.every((mod) => isCore(mod.manifest.id)) &&
-        this.status?.mods?.some((mod) => mod.kind !== "core")) return null;
-    return this.status?.installed && this.bundle ? updateFor(this.status, this.bundle) : null;
+    if (!this.status?.installed || !this.bundle) return null;
+    return this.status.mods?.some((mod) => mod.kind !== "core")
+      ? platformUpdateFor(this.status, this.bundle)
+      : updateFor(this.status, this.bundle);
   }
   /** What this site's bundle would change when it is older than what the goggles run (developer
    *  mode only: the normal install never goes back) */
@@ -595,6 +595,14 @@ class App {
     throw new Error("installed metadata is unavailable");
   }
 
+  async installedSnapshot(): Promise<InstalledMods | null> {
+    const goggles = this.g;
+    if (!goggles) throw new Error("Connect the goggles in the app to view installed mod details.");
+    const snapshot = await this.previewSnapshot(goggles, this.link, this.dev);
+    if (this.g !== goggles) throw new Error("goggles disconnected while reading installed mods");
+    return snapshot;
+  }
+
   async localRelease(snapshot: InstalledMods, mod: InstalledMod) {
     const goggles = this.g, link = this.link;
     if (!goggles) throw new Error("goggles disconnected");
@@ -626,7 +634,7 @@ class App {
     if (!goggles) throw new Error("goggles disconnected");
     const snapshot = await this.previewSnapshot(goggles, link, dev);
     const bundle = await this.loadBundle();
-    const platform = localModIds.length ? localPlatformBundle(bundle) : bundle;
+    const platform = bundle.meta.mods.some((mod) => !isCore(mod.manifest.id)) ? localPlatformBundle(bundle) : bundle;
     const downgrade = this.previewDowngrade(snapshot, platform);
     const exact = (source: Parameters<typeof downloadBrowserMod>[0], identity: { tag: string }) =>
       downloadBrowserMod(source, identity.tag);

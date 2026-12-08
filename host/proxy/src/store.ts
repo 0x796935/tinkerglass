@@ -148,6 +148,8 @@ export class Store {
       throw error;
     }
     this.db.exec("CREATE INDEX IF NOT EXISTS releases_sha ON releases (sha256)");
+    if (!(this.db.prepare("PRAGMA table_info(bundles)").all() as unknown as { name: string }[]).some((c) => c.name === "github_id"))
+      this.db.exec("ALTER TABLE bundles ADD COLUMN github_id INTEGER");
   }
 
   close() { this.db.close(); }
@@ -386,20 +388,26 @@ export class Store {
     }
   }
 
+  bundleGithubId(digest: string, id: string): number | null {
+    const row = this.db.prepare("SELECT github_id FROM bundles WHERE digest = ? AND id = ?").get(digest, id) as unknown as { github_id: number | null } | undefined;
+    return row?.github_id ?? null;
+  }
   bundleIds(digest: string): string[] {
     return (this.db.prepare("SELECT id FROM bundles WHERE digest = ? ORDER BY id").all(digest) as unknown as { id: string }[]).map((r) => r.id);
   }
-  addBundles(digest: string, items: { id: string; text: string }[]) {
+  addBundles(digest: string, items: { id: string; text: string; githubId?: number }[]) {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       this.addBundlesLocked(digest, items);
       this.db.exec("COMMIT");
     } catch (error) { this.db.exec("ROLLBACK"); throw error; }
   }
-  private addBundlesLocked(digest: string, items: { id: string; text: string }[]) {
-    for (const { id, text } of items) {
+  private addBundlesLocked(digest: string, items: { id: string; text: string; githubId?: number }[]) {
+    for (const { id, text, githubId } of items) {
       this.writeAtomic(join(this.dir, "bundles", id), text);
-      this.db.prepare("INSERT OR IGNORE INTO bundles (digest, id) VALUES (?, ?)").run(digest, id);
+      this.db.prepare(`INSERT INTO bundles (digest, id, github_id) VALUES (?, ?, ?)
+        ON CONFLICT(digest, id) DO UPDATE SET github_id = COALESCE(bundles.github_id, excluded.github_id)`)
+        .run(digest, id, githubId ?? null);
     }
   }
   private lookupGeneration(digest: string): number {
@@ -418,7 +426,9 @@ export class Store {
     this.db.prepare(`INSERT INTO lookup_generations (digest, generation) VALUES (?, 1)
       ON CONFLICT(digest) DO UPDATE SET generation = generation + 1`).run(digest);
   }
-  finishLookup(digest: string, generation: number, items: { id: string; text: string }[], at: string, error: string | null) {
+  finishLookup(
+    digest: string, generation: number, items: { id: string; text: string; githubId?: number }[], at: string, error: string | null,
+  ) {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       if (this.lookupGeneration(digest) !== generation) {

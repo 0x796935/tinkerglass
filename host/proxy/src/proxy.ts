@@ -147,10 +147,12 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
     if (version === undefined) return;
     await flight(`a:${ref.key}:${digest}:${version}`, async () => {
       try {
-        const found = (await ref.forge.attestations(ref.path, digest)).map((b) => parseAttestationBundle(b, digest));
-        const items = new Map<string, string>();
-        for (const b of found) items.set(bundleId(b), canonicalJson(b));
-        store.finishLookup(digest, version, [...items].map(([id, text]) => ({ id, text })), iso(), null);
+        const found = (await ref.forge.attestations(ref.path, digest)).map((b) => ({ bundle: parseAttestationBundle(b.bundle, digest), githubId: b.githubId }));
+        const items = new Map<string, { text: string; githubId?: number }>();
+        for (const { bundle, githubId } of found) {
+          items.set(bundleId(bundle), { text: canonicalJson(bundle), ...(githubId !== undefined ? { githubId } : {}) });
+        }
+        store.finishLookup(digest, version, [...items].map(([id, item]) => ({ id, ...item })), iso(), null);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (store.finishLookup(digest, version, [], iso(), message))
@@ -318,9 +320,14 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
     const check = store.check(digest);
     const ids = store.bundleIds(digest).filter((id) => after === undefined || id > after);
     const selected = after === undefined ? ids : ids.slice(0, 1);
+    const entries = selected.flatMap((id) => {
+      const bundle = store.readBundle(id);
+      return bundle === undefined ? [] : [{ bundle, githubId: store.bundleGithubId(digest, id) }];
+    });
     return {
       sha256: digest,
-      bundles: selected.map((id) => store.readBundle(id)).filter((b) => b !== undefined),
+      bundles: entries.map(({ bundle }) => bundle),
+      githubIds: entries.map(({ githubId }) => githubId),
       github: check ? { checkedAt: check.checked_at, ...(check.error ? { error: check.error } : {}) } : null,
       ...(after !== undefined ? { next: ids.length > 1 ? selected[0] : null } : {}),
     };

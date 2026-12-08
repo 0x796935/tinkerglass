@@ -870,6 +870,11 @@
         "properties": {
           "sha256": { "$ref": "#/components/schemas/Digest" },
           "bundles": { "type": "array", "items": { "$ref": "#/components/schemas/SigstoreBundle" } },
+          "githubIds": {
+            "type": "array",
+            "description": "Parallel to bundles: GitHub's attestation id (github.com/<owner>/<repo>/attestations/<id>) when known, else null.",
+            "items": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] }
+          },
           "github": {
             "oneOf": [
               { "type": "null" },

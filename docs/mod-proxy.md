@@ -110,8 +110,9 @@ the image content type, size, SHA-256 ETag and the same cache policy; matching `
 - **Variant:** `assetId`, `sha256`, `size`, `manifest` (the archive's `mod.json`), `yanked?`.
   Variants are sorted by digest. Downloads and attestations are available from their separate routes.
 - **Images:** stored per variant and release, addressed by that variant's zero-based `manifest.images` index.
-- **Attestation set:** `{ sha256, bundles: [...], github: { checkedAt, error? } | null }`; `github` is null until a GitHub
-  lookup ran.
+- **Attestation set:** `{ sha256, bundles: [...], githubIds: [...], github: { checkedAt, error? } | null }`; `github` is null until a GitHub
+  lookup ran. `githubIds[i]` is GitHub's attestation id for `bundles[i]` (taken from the bundle URL, so null for uploads and
+  bundles stored before it was recorded; a later announce fills it in), the page is `https://github.com/<owner>/<repo>/attestations/<id>`.
 
 For example, one entry in `releases` can contain:
 

@@ -23,7 +23,8 @@
   let query = $state("");
   let origin = $state<"all" | "local" | "remote">("all");
   let status = $state<"all" | ModMaturity>("all");
-  let sort = $state<"name" | "stars" | "downloads" | "author">("name");
+  let attested = $state<"all" | "yes" | "no">("all");
+  let sort = $state<"name" | "stars" | "downloads" | "attestations" | "author">("name");
   let loadRevision = 0;
   const choices = $derived(compatibleReleases(mods, device.platform, firmwareVersion, browseAllWhenDisconnected));
   const available = $derived.by<ListedMod[]>(() => [
@@ -32,7 +33,7 @@
     ...(!loading && !error ? catalogReleases(mods, device.platform, firmwareVersion, { ...tags, ...selectedTags }, browseAllWhenDisconnected) : [])
       .map((mod): ListedMod => ({ kind: "remote", mod })),
   ]);
-  const visible = $derived(filterMods(available, query, origin, status, sort));
+  const visible = $derived(filterMods(available, query, origin, status, sort, attested));
 
   async function load() {
     const current = ++loadRevision;
@@ -67,9 +68,14 @@
       <option value="alpha">Alpha</option><option value="beta">Beta</option><option value="eol">End of life</option>
     </select>
   </label>
+  <label>Attestations
+    <select bind:value={attested}>
+      <option value="all">Any</option><option value="yes">Attested</option><option value="no">Not attested</option>
+    </select>
+  </label>
   <label>Sort by
     <select bind:value={sort}>
-      <option value="name">Name</option><option value="stars">Stars</option><option value="downloads">Downloads</option>
+      <option value="name">Name</option><option value="stars">Stars</option><option value="downloads">Downloads</option><option value="attestations">Attestations</option>
       <option value="author">Author</option>
     </select>
   </label>
@@ -89,7 +95,7 @@
             {disabled} onselect={onselectLocal ? () => onselectLocal?.(item.mod.id) : undefined} />
         {:else}
           <AvailableMod id={item.mod.id} manifest={item.mod.manifest} source={item.mod.source}
-            tag={item.mod.tag} stars={item.mod.stars} downloads={item.mod.downloads}
+            tag={item.mod.tag} stars={item.mod.stars} downloads={item.mod.downloads} attestations={item.mod.attestations}
             versions={choices.filter((choice) => choice.source.url === item.mod.source.url)}
             onversion={(tag) => { tags = { ...tags, [item.mod.source.url]: tag }; onversion?.(item.mod.source.url, tag); }}
             detailHref={resolve("/mod/[host]/[owner]/[repo]/[tag]", { host: new URL(item.mod.source.url).hostname, owner: item.mod.source.owner, repo: item.mod.source.repo, tag: item.mod.tag })}
@@ -107,7 +113,7 @@
 {/if}
 
 <style>
-  .catalog-controls { display: grid; grid-template-columns: minmax(200px, 2fr) repeat(3, minmax(135px, 1fr)); gap: 12px; }
+  .catalog-controls { display: grid; grid-template-columns: minmax(200px, 2fr) repeat(4, minmax(135px, 1fr)); gap: 12px; }
   .catalog-controls label { display: grid; gap: 5px; font-size: 13px; font-weight: 620; min-width: 0; }
   .catalog-controls input, .catalog-controls select { width: 100%; min-width: 0; }
   .catalog-controls input { font: inherit; font-size: 15px; padding: 9px 11px; border-radius: 10px;

@@ -16,6 +16,9 @@ export interface ReleaseRow {
 export interface ReleasePinRow {
   mod: string; tag: string; release_id: number; asset_id: number; sha256: string; size: number;
 }
+export interface ReleaseImageRow {
+  mod: string; tag: string; mod_id: string; image_index: number; path: string; sha256: string; size: number; media_type: string;
+}
 export interface CheckRow { checked_at: string; error: string | null; }
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -49,12 +52,16 @@ export class Store {
         CREATE TABLE IF NOT EXISTS pending_blob_cleanup (
           mod TEXT NOT NULL, tag TEXT NOT NULL, mod_id TEXT NOT NULL, sha256 TEXT NOT NULL,
           PRIMARY KEY (mod, tag, mod_id, sha256));
+        CREATE TABLE IF NOT EXISTS release_images (
+          mod TEXT NOT NULL, tag TEXT NOT NULL, mod_id TEXT NOT NULL, image_index INTEGER NOT NULL,
+          path TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, media_type TEXT NOT NULL,
+          PRIMARY KEY (mod, tag, mod_id, image_index), UNIQUE (mod, tag, mod_id, path));
         CREATE TABLE IF NOT EXISTS bundles (digest TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (digest, id));
         CREATE TABLE IF NOT EXISTS checks (digest TEXT PRIMARY KEY, checked_at TEXT NOT NULL, error TEXT);
         CREATE TABLE IF NOT EXISTS lookup_generations (digest TEXT PRIMARY KEY, generation INTEGER NOT NULL);
       `);
       let currentVersion = (this.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
-      if (currentVersion > 6) throw new Error(`unsupported proxy database version ${currentVersion}`);
+      if (currentVersion > 7) throw new Error(`unsupported proxy database version ${currentVersion}`);
       if (currentVersion < 2) {
         const columns = this.db.prepare("PRAGMA table_info(releases)").all() as unknown as { name: string }[];
         if (!columns.some((column) => column.name === "mod_id")) {
@@ -106,7 +113,11 @@ export class Store {
         this.db.exec("PRAGMA user_version = 5");
         currentVersion = 5;
       }
-      if (currentVersion < 6) this.db.exec("PRAGMA user_version = 6");
+      if (currentVersion < 6) {
+        this.db.exec("PRAGMA user_version = 6");
+        currentVersion = 6;
+      }
+      if (currentVersion < 7) this.db.exec("PRAGMA user_version = 7");
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
@@ -136,6 +147,12 @@ export class Store {
     return this.db.prepare("SELECT * FROM release_pins WHERE mod = ? AND tag = ? ORDER BY asset_id")
       .all(key, tag) as unknown as ReleasePinRow[];
   }
+  releaseImage(key: string, tag: string, modId: string, index: number): ReleaseImageRow | undefined {
+    return this.db.prepare(`SELECT mod, tag, mod_id, image_index, path, sha256, size, media_type
+      FROM release_images WHERE mod = ? AND tag = ? AND mod_id = ? AND image_index = ?
+      AND EXISTS (SELECT 1 FROM releases WHERE mod = ? AND tag = ? AND mod_id = ?)`)
+      .get(key, tag, modId, index, key, tag, modId) as unknown as ReleaseImageRow | undefined;
+  }
   variant(key: string, tag: string, modId: string, digest: string): ReleaseRow | undefined {
     return this.db.prepare("SELECT * FROM releases WHERE mod = ? AND tag = ? AND mod_id = ? AND sha256 = ?")
       .get(key, tag, modId, digest) as unknown as ReleaseRow | undefined;
@@ -150,7 +167,8 @@ export class Store {
       .run(m.key, m.host, m.url);
   }
   addModRelease(m: { key: string; host: string; url: string },
-    rows: Omit<ReleaseRow, "downloads" | "yanked">[], staged: { digest: string; path: string }[] = []) {
+    rows: Omit<ReleaseRow, "downloads" | "yanked">[], staged: { digest: string; path: string }[] = [],
+    images: Omit<ReleaseImageRow, "mod" | "tag">[] = []) {
     this.db.exec("BEGIN IMMEDIATE");
     const published: string[] = [];
     try {
@@ -164,10 +182,16 @@ export class Store {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
       const pin = this.db.prepare(`INSERT INTO release_pins (mod, tag, release_id, asset_id, sha256, size)
         VALUES (?, ?, ?, ?, ?, ?)`);
+      const image = this.db.prepare(`INSERT INTO release_images
+        (mod, tag, mod_id, image_index, path, sha256, size, media_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
       for (const r of rows) {
         insert.run(r.mod, r.tag, r.mod_id, r.release_id, r.asset_id, r.sha256, r.size, r.manifest);
         pin.run(r.mod, r.tag, r.release_id, r.asset_id, r.sha256, r.size);
       }
+      const modIds = new Set(rows.map((row) => row.mod_id));
+      for (const modId of modIds)
+        for (const item of images.filter((entry) => entry.mod_id === modId))
+          image.run(m.key, rows[0].tag, modId, item.image_index, item.path, item.sha256, item.size, item.media_type);
       for (const blob of staged) {
         this.commitStagedBlob(blob.digest, blob.path);
         published.push(blob.digest);
@@ -177,8 +201,10 @@ export class Store {
     } catch (error) {
       try {
         for (const digest of published) {
-          if (!this.db.prepare("SELECT 1 FROM releases WHERE sha256 = ? AND NOT (mod = ? AND tag = ?) LIMIT 1")
-            .get(digest, m.key, rows[0].tag)) {
+          if (!this.db.prepare(`SELECT 1 FROM releases WHERE sha256 = ? AND NOT (mod = ? AND tag = ?) LIMIT 1`)
+            .get(digest, m.key, rows[0].tag) &&
+            !this.db.prepare(`SELECT 1 FROM release_images WHERE sha256 = ? AND NOT (mod = ? AND tag = ?) LIMIT 1`)
+              .get(digest, m.key, rows[0].tag)) {
             rmSync(join(this.dir, "sha256", digest), { force: true });
             this.verifiedBlobs.delete(digest);
           }
@@ -233,9 +259,11 @@ export class Store {
 
   private deleteCached(where: string, values: (string | number)[], repoKey?: string): boolean {
     this.db.exec("BEGIN IMMEDIATE");
+    let owners: { mod: string; tag: string; mod_id: string; sha256: string }[] = [];
     try {
       const rows = this.db.prepare(`SELECT mod, tag, mod_id, sha256 FROM releases WHERE ${where}`).all(...values) as unknown as
         { mod: string; tag: string; mod_id: string; sha256: string }[];
+      owners = [...new Map(rows.map((row) => [`${row.mod}\0${row.tag}\0${row.mod_id}`, row])).values()];
       const pending = this.db.prepare(`SELECT 1 FROM pending_blob_cleanup WHERE ${where}`).all(...values);
       const repoExists = repoKey !== undefined &&
         this.db.prepare("SELECT 1 FROM mods WHERE key = ?").get(repoKey) !== undefined;
@@ -245,14 +273,32 @@ export class Store {
       }
       this.db.prepare(`DELETE FROM releases WHERE ${where}`).run(...values);
       for (const digest of new Set(rows.map((row) => row.sha256))) this.invalidateLookup(digest);
+      const imageCleanup = new Map<string, { mod: string; tag: string; mod_id: string }>();
+      for (const owner of owners) {
+        if (this.db.prepare("SELECT 1 FROM releases WHERE mod = ? AND tag = ? AND mod_id = ? LIMIT 1")
+          .get(owner.mod, owner.tag, owner.mod_id)) continue;
+        const images = this.db.prepare("SELECT sha256 FROM release_images WHERE mod = ? AND tag = ? AND mod_id = ?")
+          .all(owner.mod, owner.tag, owner.mod_id) as unknown as { sha256: string }[];
+        for (const image of images)
+          imageCleanup.set(image.sha256, { mod: owner.mod, tag: owner.tag, mod_id: owner.mod_id });
+        this.db.prepare("DELETE FROM release_images WHERE mod = ? AND tag = ? AND mod_id = ?")
+          .run(owner.mod, owner.tag, owner.mod_id);
+      }
       for (const { mod, tag } of new Map(rows.map((row) => [`${row.mod}\0${row.tag}`, row])).values())
         this.db.prepare(`DELETE FROM release_pins WHERE mod = ? AND tag = ?
           AND NOT EXISTS (SELECT 1 FROM releases WHERE mod = ? AND tag = ?)`)
           .run(mod, tag, mod, tag);
       for (const row of new Map(rows.map((r) => [r.sha256, r])).values()) {
-        if (!this.db.prepare("SELECT 1 FROM releases WHERE sha256 = ? LIMIT 1").get(row.sha256))
+        if (!this.db.prepare("SELECT 1 FROM releases WHERE sha256 = ? LIMIT 1").get(row.sha256) &&
+            !this.db.prepare("SELECT 1 FROM release_images WHERE sha256 = ? LIMIT 1").get(row.sha256))
           this.db.prepare(`INSERT OR IGNORE INTO pending_blob_cleanup (mod, tag, mod_id, sha256)
             VALUES (?, ?, ?, ?)`).run(row.mod, row.tag, row.mod_id, row.sha256);
+      }
+      for (const [digest, owner] of imageCleanup) {
+        if (!this.db.prepare("SELECT 1 FROM releases WHERE sha256 = ? LIMIT 1").get(digest) &&
+            !this.db.prepare("SELECT 1 FROM release_images WHERE sha256 = ? LIMIT 1").get(digest))
+          this.db.prepare(`INSERT OR IGNORE INTO pending_blob_cleanup (mod, tag, mod_id, sha256)
+            VALUES (?, ?, ?, ?)`).run(owner.mod, owner.tag, owner.mod_id, digest);
       }
       if (repoKey !== undefined) this.db.prepare("DELETE FROM mods WHERE key = ?").run(repoKey);
       this.db.exec("COMMIT");
@@ -261,6 +307,8 @@ export class Store {
       throw error;
     }
     this.cleanupPending(where, values);
+    for (const owner of owners)
+      this.cleanupPending("mod = ? AND tag = ? AND mod_id = ?", [owner.mod, owner.tag, owner.mod_id]);
     return true;
   }
 
@@ -271,7 +319,9 @@ export class Store {
     for (const item of pending) {
       this.db.exec("BEGIN IMMEDIATE");
       try {
-        if (this.db.prepare("SELECT 1 FROM releases WHERE sha256 = ? LIMIT 1").get(item.sha256)) {
+        const artifactExists = this.db.prepare("SELECT 1 FROM releases WHERE sha256 = ? LIMIT 1").get(item.sha256) !== undefined;
+        const imageExists = this.db.prepare("SELECT 1 FROM release_images WHERE sha256 = ? LIMIT 1").get(item.sha256) !== undefined;
+        if (artifactExists) {
           this.db.prepare(`DELETE FROM pending_blob_cleanup
             WHERE mod = ? AND tag = ? AND mod_id = ? AND sha256 = ?`)
             .run(item.mod, item.tag, item.mod_id, item.sha256);
@@ -279,13 +329,13 @@ export class Store {
           continue;
         }
         const ids = this.bundleIds(item.sha256);
-        rmSync(join(this.dir, "sha256", item.sha256), { force: true });
         this.db.prepare("DELETE FROM bundles WHERE digest = ?").run(item.sha256);
         this.db.prepare("DELETE FROM checks WHERE digest = ?").run(item.sha256);
         for (const id of ids) {
           if (!this.db.prepare("SELECT 1 FROM bundles WHERE id = ? LIMIT 1").get(id))
             rmSync(join(this.dir, "bundles", id), { force: true });
         }
+        if (!imageExists) rmSync(join(this.dir, "sha256", item.sha256), { force: true });
         this.db.prepare(`DELETE FROM pending_blob_cleanup
           WHERE mod = ? AND tag = ? AND mod_id = ? AND sha256 = ?`)
           .run(item.mod, item.tag, item.mod_id, item.sha256);

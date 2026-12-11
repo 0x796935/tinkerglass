@@ -420,6 +420,64 @@
         "responses": { "204": { "$ref": "#/components/responses/Preflight" } }
       }
     },
+    "/repos/{host}/{owner}/{repo}/-/releases/{tag}/mods/{modId}/images/{index}": {
+      "parameters": [
+        { "$ref": "#/components/parameters/Host" },
+        { "$ref": "#/components/parameters/Owner" },
+        { "$ref": "#/components/parameters/Repo" },
+        { "$ref": "#/components/parameters/Tag" },
+        { "$ref": "#/components/parameters/ModId" },
+        { "name": "index", "in": "path", "required": true, "description": "Zero-based image order from manifest.images.", "schema": { "type": "integer", "minimum": 0 } },
+        { "name": "If-None-Match", "in": "header", "description": "Matching image ETags return 304.", "schema": { "type": "string" } }
+      ],
+      "get": {
+        "operationId": "getModImage",
+        "summary": "Fetch a cached mod screenshot",
+        "description": "Cache-only. Images are stored per mod ID and release, shared by its variants, and selected by zero-based manifest.images order. Returns 404 when that release image or its mod is not cached.",
+        "responses": {
+          "200": {
+            "description": "Cached screenshot bytes.",
+            "headers": {
+              "Content-Length": { "schema": { "type": "integer", "minimum": 0 } },
+              "Content-Type": { "schema": { "type": "string", "pattern": "^(image/.+|application/octet-stream)$" } },
+              "Cache-Control": { "$ref": "#/components/headers/ArchiveCacheControl" },
+              "ETag": { "$ref": "#/components/headers/ArchiveETag" }
+            },
+            "content": {
+              "image/*": { "schema": { "type": "string", "format": "binary" } },
+              "application/octet-stream": { "schema": { "type": "string", "format": "binary" } }
+            }
+          },
+          "304": { "$ref": "#/components/responses/ImageNotModified" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "head": {
+        "operationId": "headModImage",
+        "summary": "Check a cached screenshot without downloading it",
+        "responses": {
+          "200": {
+            "description": "Cached screenshot metadata; no response body.",
+            "headers": {
+              "Content-Length": { "schema": { "type": "integer", "minimum": 0 } },
+              "Content-Type": { "schema": { "type": "string", "pattern": "^(image/.+|application/octet-stream)$" } },
+              "Cache-Control": { "$ref": "#/components/headers/ArchiveCacheControl" },
+              "ETag": { "$ref": "#/components/headers/ArchiveETag" }
+            }
+          },
+          "304": { "$ref": "#/components/responses/ImageNotModified" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "options": {
+        "operationId": "optionsModImage",
+        "responses": { "204": { "$ref": "#/components/responses/Preflight" } }
+      }
+    },
     "/repos/{host}/{owner}/{repo}/-/releases/{tag}/mods/{modId}/variants/{sha256}": {
       "parameters": [
         { "$ref": "#/components/parameters/Host" },
@@ -647,6 +705,13 @@
           "X-Mod-Asset-Id": { "$ref": "#/components/headers/AssetId" }
         }
       },
+      "ImageNotModified": {
+        "description": "Matching image validator; no body.",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/ArchiveCacheControl" },
+          "ETag": { "$ref": "#/components/headers/ArchiveETag" }
+        }
+      },
       "Preflight": {
         "description": "CORS preflight; no body. Also supported for otherwise unknown paths under the configured prefix.",
         "headers": {
@@ -689,6 +754,16 @@
             "type": "object",
             "minProperties": 1,
             "additionalProperties": { "type": "string", "minLength": 1 }
+          },
+          "images": {
+            "description": "Screenshot paths relative to the mod directory, shown in array order.",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
+              "not": { "pattern": "(^|/)\\.{1,2}(/|$)" }
+            }
           },
           "maturity": { "enum": ["stable", "alpha", "beta", "eol"] },
           "build": { "type": "object" }

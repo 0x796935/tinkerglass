@@ -85,8 +85,10 @@ existing bundles, with unversioned `requires` and `conflicts` arrays; its requir
 automatically.
 
 A schema 3 mod is published as a release archive, `tinkerglass-mod.zip`: one archive carrying
-the release metadata (`release.json`, described by [release.schema.json](../contract/release.schema.json))
-and every file. The release metadata requires `"schema": 1`, independently of the embedded
+the release metadata (`release.json`, described by [release.schema.json](../contract/release.schema.json)),
+the device files, and any screenshots listed in `manifest.images`. Screenshot paths are relative
+to the mod directory; the standalone archive stores their bytes under `images/<path>`. The array
+order is the display order. The release metadata requires `"schema": 1`, independently of the embedded
 manifest's schema version. A mod with `web.panel` also carries its
 prebuilt panel, with `index.html` as entry point. The release tag is the mod's version,
 optionally prefixed with `v`.
@@ -140,6 +142,7 @@ token-enabled proxy on a trusted network; do not expose it publicly if private r
   "default": false,                     // preselected at install
   "maturity": "stable",
   "capabilities": ["what it does, in plain words"],
+  "images": ["screenshots/menu.png", "screenshots/flight.webp"], // ordered screenshots
   "build": {
     "preload": { "src": ["*.c"], "libs": [], "cflags": [] },
     "bins": { "my_tool": { "src": ["tool/*.c"], "libs": ["m"], "use": ["ui"] } }
@@ -159,6 +162,9 @@ token-enabled proxy on a trusted network; do not expose it publicly if private r
 }
 ```
 
+- `images` is an optional ordered list of unique screenshot paths relative to the mod directory.
+  Supported formats: AVIF, GIF, JPEG, PNG, SVG and WebP. The standalone release ZIP
+  carries each file under `images/<path>`.
 - Authors have a required `name` and optional `email`, `github`, `x`, `mastodon`, `website`
   and `discord`. Social fields are HTTP(S) URLs. Schema-3 readers also accept legacy author
   strings.

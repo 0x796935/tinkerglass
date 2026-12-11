@@ -99,16 +99,19 @@ test("the OpenAPI Manifest schema accepts a valid schema 3 manifest", () => {
   assert.ok(validate(manifest), JSON.stringify(validate.errors));
 });
 
-async function archive(version: string, id = "alpha", platforms = { zv902: "1.0.1600" }): Promise<Uint8Array> {
+async function archive(version: string, id = "alpha", platforms = { zv902: "1.0.1600" },
+  imageFiles: { path: string; bytes: Uint8Array }[] = []): Promise<Uint8Array> {
   const data = new TextEncoder().encode(`library ${version}`);
   const path = `mods/${id}/${id}.so`;
   const meta: ModReleaseMeta = {
     schema: 1, sdk: "1.0.0",
     manifest: validateManifest({ schema: 3, id, name: id, version, summary: "test", sdk: "^1.0.0",
-      platforms, build: { preload: { src: ["main.c"] } } }),
+      platforms, build: { preload: { src: ["main.c"] } },
+      ...(imageFiles.length ? { images: imageFiles.map((image) => image.path) } : {}) }),
     files: [{ path, size: data.length, sha256: await sha256Hex(data), mode: "0644", label: "lib" }],
   };
-  return writeModRelease(meta, new Map([[path, data]]));
+  return writeModRelease(meta, new Map([[path, data]]), undefined,
+    new Map(imageFiles.map((image) => [image.path, image.bytes])));
 }
 
 interface Asset { assetId: number; name: string; zip: Uint8Array; digest?: boolean; }
@@ -563,6 +566,70 @@ test("indexes mod IDs and digest-selected variants atomically", async () => {
   } finally { await h.done(); }
 });
 
+test("release images are shared across variants and fetched by ordered index", async () => {
+  const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const imagePath = "screenshots/front.png";
+  const images = [{ path: imagePath, bytes: image }];
+  const first = await archive("1.0.0", "alpha", { zv902: "1.0.1600" }, images);
+  const second = await archive("1.0.0", "alpha", { other: "2.0.0" }, images);
+  const [firstDigest, secondDigest, imageDigest] = await Promise.all([first, second, image].map(sha256Hex));
+  const release: Release = { tag: "v1.0.0", id: 1, assetId: 11, zip: first, variants: [
+    { name: "tinkerglass-mod.zip", assetId: 11, zip: first },
+    { name: "tinkerglass-mod-second.zip", assetId: 12, zip: second },
+  ] };
+  const h = await harness({ "owner/any-name": [release] }, {
+    env: { TG_PROXY_ADMIN_PUBLIC_KEY: ADMIN_PUBLIC_KEY },
+  });
+  const imageRoute = `${REPO}/-/releases/v1.0.0/mods/alpha/images/0`;
+  const dropVariant = (digest: string) =>
+    `${REPO}/-/releases/v1.0.0/mods/alpha/variants/${digest}`;
+  try {
+    assert.equal((await h.call(`${REPO}/-/releases/v1.0.0`, { method: "POST" })).status, 200);
+    assert.equal(existsSync(join(h.dir, "sha256", imageDigest)), true);
+
+    const response = await h.call(imageRoute);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "image/png");
+    assert.equal(response.headers.get("etag"), `"sha256-${imageDigest}"`);
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), image);
+    const head = await h.call(imageRoute, { method: "HEAD" });
+    assert.equal(head.status, 200);
+    assert.equal(head.headers.get("content-length"), String(image.length));
+    assert.equal((await h.call(imageRoute, { headers: { "if-none-match": `"sha256-${imageDigest}"` } })).status, 304);
+    assert.equal((await h.call(imageRoute.replace("/images/0", "/images/01"))).status, 400);
+    assert.equal((await h.call(imageRoute.replace("/images/0", "/images/1"))).status, 404);
+
+    const firstDelete = await h.call(dropVariant(firstDigest), { method: "DELETE", headers: {
+      authorization: `Bearer ${DELETE_TOKEN}`,
+    } });
+    assert.equal(firstDelete.status, 204, h.logs.join("\n"));
+    assert.equal((await h.call(imageRoute)).status, 200, "other variant keeps release images");
+    assert.equal((await h.call(dropVariant(secondDigest), { method: "DELETE", headers: {
+      authorization: `Bearer ${DELETE_TOKEN}`,
+    } })).status, 204);
+    assert.equal((await h.call(imageRoute)).status, 404);
+    assert.equal(existsSync(join(h.dir, "sha256", imageDigest)), false);
+  } finally { await h.done(); }
+});
+
+test("release variants cannot disagree on release-scoped image sets", async () => {
+  const first = await archive("1.0.0", "alpha", { zv902: "1.0.1600" }, [
+    { path: "screenshots/front.png", bytes: new Uint8Array([1]) },
+  ]);
+  const second = await archive("1.0.0", "alpha", { other: "2.0.0" }, [
+    { path: "screenshots/front.png", bytes: new Uint8Array([2]) },
+  ]);
+  const release: Release = { tag: "v1.0.0", id: 1, assetId: 11, zip: first, variants: [
+    { name: "tinkerglass-mod.zip", assetId: 11, zip: first },
+    { name: "tinkerglass-mod-second.zip", assetId: 12, zip: second },
+  ] };
+  const h = await harness({ "owner/any-name": [release] });
+  try {
+    assert.equal((await h.call(`${REPO}/-/releases/v1.0.0`, { method: "POST" })).status, 422);
+    assert.equal((await h.call(`${REPO}/-/releases`)).status, 404);
+  } finally { await h.done(); }
+});
+
 test("rejects incomplete, duplicate, and excessive multi-archive releases without catalog entries", async () => {
   const good = await archive("1.0.0");
   const invalid = await archive("2.0.0", "beta");
@@ -975,7 +1042,8 @@ test("migrates legacy cache metadata and rolls back invalid manifests", async ()
         const columns = migrated.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
         assert.ok(!columns.some(({ name }) => name === "first_seen" || name === "last_seen"), table);
       }
-      assert.equal((migrated.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 6);
+      assert.equal((migrated.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 7);
+      assert.equal((migrated.prepare("SELECT COUNT(*) AS count FROM release_images").get() as { count: number }).count, 0);
       assert.equal((migrated.prepare("SELECT COUNT(*) AS count FROM release_pins").get() as { count: number }).count, 1);
       assert.equal((migrated.prepare("SELECT yanked FROM releases").get() as { yanked: string | null }).yanked, null);
     } finally { migrated.close(); }
@@ -1029,7 +1097,7 @@ test("concurrent proxy starts recheck migration state after acquiring the lock",
     await Promise.all([first, second]);
     const migrated = new Store(dir);
     try {
-      assert.equal((migrated.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 6);
+      assert.equal((migrated.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 7);
       assert.equal((migrated.db.prepare("SELECT COUNT(*) AS count FROM releases").get() as { count: number }).count, 1000);
     } finally { migrated.close(); }
   } finally {
@@ -1067,7 +1135,7 @@ test("removes timestamps from current proxy databases without losing cached data
         const columns = store.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
         assert.ok(!columns.some(({ name }) => name === "first_seen" || name === "last_seen"), table);
       }
-      assert.equal((store.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 6);
+      assert.equal((store.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 7);
       assert.equal(store.release("github.com/a/b", "v1.0.0")[0].yanked, null);
     } finally { store.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }

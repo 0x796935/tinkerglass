@@ -24,6 +24,7 @@ export interface ModReleaseMeta {
 export interface ModRelease {
   meta: ModReleaseMeta;
   files: Map<string, Uint8Array>;
+  images: Map<string, Uint8Array>;
   panel: Map<string, Uint8Array>;
 }
 
@@ -41,10 +42,16 @@ function panelFile(value: unknown): PanelFile {
   return { path: value.path, size: value.size, sha256: value.sha256 };
 }
 
-export function writeModRelease(meta: ModReleaseMeta, files: Map<string, Uint8Array>, panel = new Map<string, Uint8Array>()): Uint8Array {
+export function writeModRelease(
+  meta: ModReleaseMeta,
+  files: Map<string, Uint8Array>,
+  panel = new Map<string, Uint8Array>(),
+  images = new Map<string, Uint8Array>(),
+): Uint8Array {
   const entries: Record<string, Uint8Array> = { "release.json": strToU8(JSON.stringify(meta, null, 2) + "\n") };
   for (const [path, data] of files) entries[`files/${path}`] = data;
   for (const [path, data] of panel) entries[`panel/${path}`] = data;
+  for (const [path, data] of images) entries[`images/${path}`] = data;
   return zipSync(entries, { level: 6, mtime: new Date("2026-01-01T00:00:00Z") });
 }
 
@@ -127,6 +134,14 @@ export async function readModRelease(zip: Uint8Array, tag?: string): Promise<Mod
     throw new Error(`release tag ${tag} does not match mod version ${manifest.version}`);
   if (!!manifest.web?.panel !== (value.panel !== undefined))
     throw new Error("release panel must match the manifest");
+  const images = new Map<string, Uint8Array>();
+  const imagePaths = manifest.images ?? [];
+  for (const path of imagePaths) {
+    if (!safePath(path)) throw new Error(`invalid release image path ${path}`);
+    const data = raw[`images/${path}`];
+    if (!data) throw new Error(`release image missing: ${path}`);
+    images.set(path, data);
+  }
   const files = new Map<string, Uint8Array>();
   const entries: FileEntry[] = [];
   const seen = new Set<string>();
@@ -170,7 +185,13 @@ export async function readModRelease(zip: Uint8Array, tag?: string): Promise<Mod
     if (!panel.has(value.panel.entry)) throw new Error("panel entry missing");
     panelMeta = { entry: value.panel.entry, files: panelEntries };
   }
-  const expected = new Set(["release.json", ...entries.map((f) => `files/${f.path}`), ...[...panel.keys()].map((p) => `panel/${p}`)]);
+  const expected = new Set([
+    "release.json", ...entries.map((f) => `files/${f.path}`), ...[...panel.keys()].map((p) => `panel/${p}`),
+    ...[...images.keys()].map((p) => `images/${p}`),
+  ]);
   for (const name of names) if (!expected.has(name)) throw new Error(`unlisted archive entry ${name}`);
-  return { meta: { schema: 1, sdk: value.sdk, manifest, files: entries, ...(panelMeta ? { panel: panelMeta } : {}) }, files, panel };
+  return {
+    meta: { schema: 1, sdk: value.sdk, manifest, files: entries, ...(panelMeta ? { panel: panelMeta } : {}) },
+    files, images, panel,
+  };
 }

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { strToU8, zipSync } from "fflate";
 import { sha256Hex, type Bundle } from "../src/bundle.ts";
 import { device } from "../src/contract.ts";
 import { fetchPublicMod } from "../src/github-mod.ts";
 import { validateManifest } from "../src/mod/manifest.ts";
 import { composeMods } from "../src/mod/compose.ts";
-import { MOD_RELEASE_ASSET, writeModRelease, type ModReleaseMeta } from "../src/mod/release.ts";
+import { MOD_RELEASE_ASSET, readModRelease, writeModRelease, type ModReleaseMeta } from "../src/mod/release.ts";
 import { githubModSource } from "../src/mod/source.ts";
 import { makePlan } from "../src/plan.ts";
 
@@ -86,4 +87,41 @@ test("downloads and verifies the latest public GitHub release", async () => {
   requests = [];
   await assert.rejects(fetchPublicMod(source, async () => new Response("", { status: 404 })), /HTTP 404/);
   assert.deepEqual(requests, []);
+});
+
+test("release rejects stored entries with forged unpacked sizes", async () => {
+  const data = strToU8("library");
+  const path = "mods/alpha/alpha.so";
+  const meta: ModReleaseMeta = {
+    schema: 1, sdk: device.sdk,
+    manifest: validateManifest({
+      schema: 3, id: "alpha", name: "alpha", version: "1.0.0", summary: "test",
+      platforms: { zv902: "1.0.1600" },
+      sdk: "^1.0.0", build: { preload: { src: ["main.c"] } },
+    }),
+    files: [{ path, size: data.length, sha256: await sha256Hex(data), mode: "0644", label: "lib" }],
+  };
+  const archive = zipSync({ "release.json": strToU8(JSON.stringify(meta)), [`files/${path}`]: data }, { level: 0 });
+  await readModRelease(archive, "v1.0.0");
+  const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+  const end = archive.length - 22;
+  assert.equal(view.getUint32(end, true), 0x06054b50);
+  const central = view.getUint32(end + 16, true);
+  assert.equal(view.getUint32(central, true), 0x02014b50);
+  view.setUint32(central + 24, 0, true);
+  await assert.rejects(readModRelease(archive, "v1.0.0"), /invalid archive entry sizes/);
+});
+
+test("release rejects archives claiming more compressed data than they contain", async () => {
+  const archive = zipSync({ "release.json": strToU8("{}"), "files/alpha": strToU8("data") }, { level: 0 });
+  const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+  let central = view.getUint32(archive.length - 22 + 16, true);
+  for (let i = 0; i < 2; i++) {
+    assert.equal(view.getUint32(central, true), 0x02014b50);
+    const claimed = Math.floor(archive.length / 2) + 1;
+    view.setUint32(central + 20, claimed, true);
+    view.setUint32(central + 24, claimed, true);
+    central += 46 + view.getUint16(central + 28, true) + view.getUint16(central + 30, true) + view.getUint16(central + 32, true);
+  }
+  await assert.rejects(readModRelease(archive, "v1.0.0"), /invalid archive entry sizes/);
 });

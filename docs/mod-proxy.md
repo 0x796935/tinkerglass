@@ -64,7 +64,7 @@ Announcements require a tag in the release path; the former `POST /repos/<forge>
 | `GET /repos/<forge>/<path>/-/releases/<tag>/mods/<mod-id>/downloads` | `{ downloads: number }`; sum across variants |
 | `DELETE /repos/<forge>/<path>/-/releases/<tag>/mods/<mod-id>` | delete mod and variants from release (needs `cache:delete`) |
 | `GET\|HEAD /repos/<forge>/<path>/-/releases/<tag>/mods/<mod-id>/variants` | `{ variants: Variant[] }` |
-| `GET\|HEAD /repos/<forge>/<path>/-/releases/<tag>/mods/<mod-id>/images/<index>` | screenshot at zero-based `manifest.images` index |
+| `GET\|HEAD /repos/<forge>/<path>/-/releases/<tag>/mods/<mod-id>/variants/<sha256>/images/<index>` | screenshot at zero-based `manifest.images` index for that variant |
 | `DELETE /repos/<forge>/<path>/-/releases/<tag>/mods/<mod-id>/variants/<sha256>` | delete variant (needs `cache:delete`) |
 | `POST /repos/<forge>/<path>/-/releases/<tag>/mods/<mod-id>/variants/<sha256>/yank` | set or update variant yank (needs `yanks:write`) |
 | `DELETE /repos/<forge>/<path>/-/releases/<tag>/mods/<mod-id>/variants/<sha256>/yank` | clear variant yank (needs `yanks:write`) |
@@ -86,7 +86,8 @@ tag), `x-mod-sha256`, `x-mod-release-id`, `x-mod-asset-id`,
 `cache-control: public, max-age=0, s-maxage=300, must-revalidate` and, except on 304, `content-length`.
 Every origin GET 200 counts as a download. Counts exclude CDN cache hits, GitHub downloads and downloads through other
 proxies; they are not total client downloads. Screenshot image GET/HEAD requests are cache-only and use
-`.../releases/<tag>/mods/<mod-id>/images/<index>`, where index is zero-based in `manifest.images`. Responses include
+`.../releases/<tag>/mods/<mod-id>/variants/<sha256>/images/<index>`, where index is zero-based in that variant's
+`manifest.images`. Responses include
 the image content type, size, SHA-256 ETag and the same cache policy; matching `If-None-Match` returns 304.
 
 | Status | Cause |
@@ -97,7 +98,7 @@ the image content type, size, SHA-256 ETag and the same cache policy; matching `
 | 405 | method not allowed |
 | 410 | yanked |
 | 413 | archive, upload or attestation bundle over the limit |
-| 422 | repository missing the `tinkerglass-mod` topic; not a valid mod release; invalid bundle; variants disagree on release images |
+| 422 | repository missing the `tinkerglass-mod` topic; not a valid mod release; invalid bundle |
 | 429 | per-IP upstream request limit reached and nothing cached to serve instead; `Retry-After` gives seconds until retry |
 | 502 | release changed upstream; GitHub returned a different tag; GitHub unreachable and nothing cached |
 
@@ -107,7 +108,7 @@ the image content type, size, SHA-256 ETag and the same cache policy; matching `
 - **Release:** `tag`, `releaseId`, `mods` (an object mapping manifest mod IDs to arrays of variants).
 - **Variant:** `assetId`, `sha256`, `size`, `manifest` (the archive's `mod.json`), `yanked?`.
   Variants are sorted by digest. Downloads and attestations are available from their separate routes.
-- **Images:** stored per mod ID and release, shared by variants and addressed by their zero-based `manifest.images` index.
+- **Images:** stored per variant and release, addressed by that variant's zero-based `manifest.images` index.
 - **Attestation set:** `{ sha256, bundles: [...], github: { checkedAt, error? } | null }`; `github` is null until a GitHub
   lookup ran.
 
@@ -154,9 +155,8 @@ the proxy does not select variants or verify that the requesting device is compa
 
 - `<dir>/db.sqlite` (WAL): metadata. `<dir>/sha256/<digest>`: archives and screenshot images. `<dir>/bundles/<id>`: bundles (id is the SHA-256 of
   the canonical JSON). Blobs are immutable, written as temp file plus rename.
-- Image metadata is keyed by repository, release tag, mod ID and image index. Variants for one mod ID and release must
-  have identical ordered image paths and bytes. Removing the last variant removes those image references; shared blobs
-  remain until no cached archive or release image references them.
+- Image metadata is keyed by repository, release tag, mod ID, variant digest and image index. Removing a variant removes
+  its image references; content-addressed blobs remain while any cached archive or release image references them.
 - Cached archives stream from disk with HTTP backpressure. Digest checks stream asynchronously and are reused while
   device, inode, size, mtime and ctime stay unchanged. A missing or corrupt blob is logged and downloaded again, and must
   match the recorded digest. New upstream archives are still buffered for release validation.
@@ -270,7 +270,8 @@ manually after its variant is cached. Use the repository catalog (`releases[].ta
 `/yank` route with the reason. Old broad rules must be resolved to their intended variants manually. Database v3
 adds a nullable yank reason to each cached variant; database v4 preserves the full upstream asset pin when cached
 variants are deleted; database v5 makes failed archive cleanup retryable; database v6 invalidates in-flight attestation
-lookups across proxy processes; database v7 tracks release-scoped images.
+lookups across proxy processes; database v7 tracks release-scoped images; database v8 tracks variant-scoped images.
+Migration copies each v7 release image set to every cached variant of that mod and release.
 
 ### Rate limiting and Cloudflare Tunnel
 

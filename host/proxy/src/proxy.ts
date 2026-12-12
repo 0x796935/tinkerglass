@@ -205,9 +205,10 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
         rows = [];
         const staged: { digest: string; path: string }[] = [];
         const stagedDigests = new Set<string>();
-        const imagesByMod = new Map<string, {
-          image_index: number; path: string; sha256: string; size: number; media_type: string; bytes: Uint8Array;
-        }[]>();
+        const releaseImages: {
+          mod_id: string; variant_sha256: string; image_index: number; path: string;
+          sha256: string; size: number; media_type: string;
+        }[] = [];
         try {
           for (const asset of fr.assets) {
             const bytes = await download(ref, asset);
@@ -234,29 +235,21 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
                 media_type, bytes: image,
               };
             });
-            const priorImages = imagesByMod.get(manifest.id);
-            if (priorImages && (priorImages.length !== imageEntries.length ||
-                priorImages.some((prior, index) => {
-                  const image = imageEntries[index];
-                  return prior.path !== image.path || prior.sha256 !== image.sha256 || prior.size !== image.size;
-                })))
-              throw new ProxyError(422, `mod release variants disagree on images for ${manifest.id}`);
-            if (!priorImages) {
-              imagesByMod.set(manifest.id, imageEntries);
-              for (const image of imageEntries) {
-                if (!stagedDigests.has(image.sha256)) {
-                  staged.push({ digest: image.sha256, path: store.stageBlob(image.sha256, image.bytes) });
-                  stagedDigests.add(image.sha256);
-                }
+            for (const image of imageEntries) {
+              if (!stagedDigests.has(image.sha256)) {
+                staged.push({ digest: image.sha256, path: store.stageBlob(image.sha256, image.bytes) });
+                stagedDigests.add(image.sha256);
               }
+              releaseImages.push({
+                mod_id: manifest.id, variant_sha256: digest, image_index: image.image_index,
+                path: image.path, sha256: image.sha256, size: image.size, media_type: image.media_type,
+              });
             }
             rows.push({
               mod: ref.key, tag: fr.tag, mod_id: manifest.id, release_id: fr.releaseId, asset_id: asset.assetId,
               sha256: digest, size: bytes.length, manifest: JSON.stringify(manifest), downloads: 0, yanked: null,
             });
           }
-          const releaseImages = [...imagesByMod].flatMap(([mod_id, images]) =>
-            images.map(({ bytes: _bytes, ...image }) => ({ mod_id, ...image })));
           fresh = store.addModRelease({ key: ref.key, host: ref.host, url: ref.url }, rows, staged, releaseImages);
           if (fresh) log(`cached ${ref.key}@${fr.tag} (${rows.length} archives)`);
           else {
@@ -382,14 +375,16 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
     } finally { if (!streaming) await file.close(); }
   }
 
-  async function image(request: Request, ref: Ref, tag: string, modId: string, indexText: string): Promise<Response> {
+  async function image(
+    request: Request, ref: Ref, tag: string, modId: string, variantSha256: string, indexText: string,
+  ): Promise<Response> {
     allow(request, ["GET", "HEAD"]);
     checkTag(tag);
-    if (!MOD_ID.test(modId) || !/^(0|[1-9][0-9]*)$/.test(indexText))
-      throw new ProxyError(400, "invalid mod id or image index");
+    if (!MOD_ID.test(modId) || !DIGEST.test(variantSha256) || !/^(0|[1-9][0-9]*)$/.test(indexText))
+      throw new ProxyError(400, "invalid mod id, variant digest or image index");
     const index = Number(indexText);
     if (!Number.isSafeInteger(index)) throw new ProxyError(400, "invalid mod id or image index");
-    const row = store.releaseImage(ref.key, tag, modId, index);
+    const row = store.releaseImage(ref.key, tag, modId, variantSha256, index);
     if (!row) throw new ProxyError(404, "mod image not found");
     const file = await store.openBlob(row.sha256);
     if (!file) throw new Error(`image blob ${row.sha256} missing or corrupt`);
@@ -459,9 +454,10 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
         if (!store.deleteVariant(ref.key, tag, tail[3], tail[5])) throw new ProxyError(404, "mod variant not found");
         return deletedResponse();
       }
-      if (tail.length === 6 && tail[0] === "releases" && tail[2] === "mods" && tail[4] === "images") {
+      if (tail.length === 8 && tail[0] === "releases" && tail[2] === "mods" &&
+        tail[4] === "variants" && tail[6] === "images") {
         const ref = makeRef(host, rest.slice(0, dash));
-        return image(request, ref, tail[1], tail[3], tail[5]);
+        return image(request, ref, tail[1], tail[3], tail[5], tail[7]);
       }
       if (tail.length === 1 && tail[0] === "stars") {
         allow(request, ["GET"]);

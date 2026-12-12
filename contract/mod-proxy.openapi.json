@@ -420,20 +420,21 @@
         "responses": { "204": { "$ref": "#/components/responses/Preflight" } }
       }
     },
-    "/repos/{host}/{owner}/{repo}/-/releases/{tag}/mods/{modId}/images/{index}": {
+    "/repos/{host}/{owner}/{repo}/-/releases/{tag}/mods/{modId}/variants/{sha256}/images/{index}": {
       "parameters": [
         { "$ref": "#/components/parameters/Host" },
         { "$ref": "#/components/parameters/Owner" },
         { "$ref": "#/components/parameters/Repo" },
         { "$ref": "#/components/parameters/Tag" },
         { "$ref": "#/components/parameters/ModId" },
+        { "name": "sha256", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/Digest" } },
         { "name": "index", "in": "path", "required": true, "description": "Zero-based image order from manifest.images.", "schema": { "type": "integer", "minimum": 0 } },
         { "name": "If-None-Match", "in": "header", "description": "Matching image ETags return 304.", "schema": { "type": "string" } }
       ],
       "get": {
         "operationId": "getModImage",
-        "summary": "Fetch a cached mod screenshot",
-        "description": "Cache-only. Images are stored per mod ID and release, shared by its variants, and selected by zero-based manifest.images order. Returns 404 when that release image or its mod is not cached.",
+        "summary": "Fetch a cached variant screenshot",
+        "description": "Cache-only. Images are stored per variant and release, selected by zero-based manifest.images order. Returns 404 when that variant or image is not cached.",
         "responses": {
           "200": {
             "description": "Cached screenshot bytes.",
@@ -456,7 +457,7 @@
       },
       "head": {
         "operationId": "headModImage",
-        "summary": "Check a cached screenshot without downloading it",
+        "summary": "Check a cached variant screenshot without downloading it",
         "responses": {
           "200": {
             "description": "Cached screenshot metadata; no response body.",

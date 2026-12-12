@@ -566,13 +566,18 @@ test("indexes mod IDs and digest-selected variants atomically", async () => {
   } finally { await h.done(); }
 });
 
-test("release images are shared across variants and fetched by ordered index", async () => {
-  const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  const imagePath = "screenshots/front.png";
-  const images = [{ path: imagePath, bytes: image }];
-  const first = await archive("1.0.0", "alpha", { zv902: "1.0.1600" }, images);
-  const second = await archive("1.0.0", "alpha", { other: "2.0.0" }, images);
-  const [firstDigest, secondDigest, imageDigest] = await Promise.all([first, second, image].map(sha256Hex));
+test("release images are stored per variant and fetched by ordered index", async () => {
+  const firstImage = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const secondImage = new Uint8Array([0xff, 0xd8, 0xff, 0xdb]);
+  const first = await archive("1.0.0", "alpha", { zv902: "1.0.1600" }, [
+    { path: "screenshots/front.png", bytes: firstImage },
+  ]);
+  const second = await archive("1.0.0", "alpha", { other: "2.0.0" }, [
+    { path: "screenshots/rear.jpg", bytes: secondImage },
+    { path: "screenshots/common.png", bytes: firstImage },
+  ]);
+  const [firstDigest, secondDigest, firstImageDigest, secondImageDigest] =
+    await Promise.all([first, second, firstImage, secondImage].map(sha256Hex));
   const release: Release = { tag: "v1.0.0", id: 1, assetId: 11, zip: first, variants: [
     { name: "tinkerglass-mod.zip", assetId: 11, zip: first },
     { name: "tinkerglass-mod-second.zip", assetId: 12, zip: second },
@@ -580,53 +585,47 @@ test("release images are shared across variants and fetched by ordered index", a
   const h = await harness({ "owner/any-name": [release] }, {
     env: { TG_PROXY_ADMIN_PUBLIC_KEY: ADMIN_PUBLIC_KEY },
   });
-  const imageRoute = `${REPO}/-/releases/v1.0.0/mods/alpha/images/0`;
+  const imageRoute = (digest: string, index = 0) =>
+    `${REPO}/-/releases/v1.0.0/mods/alpha/variants/${digest}/images/${index}`;
   const dropVariant = (digest: string) =>
     `${REPO}/-/releases/v1.0.0/mods/alpha/variants/${digest}`;
   try {
     assert.equal((await h.call(`${REPO}/-/releases/v1.0.0`, { method: "POST" })).status, 200);
-    assert.equal(existsSync(join(h.dir, "sha256", imageDigest)), true);
+    assert.equal(existsSync(join(h.dir, "sha256", firstImageDigest)), true);
+    assert.equal(existsSync(join(h.dir, "sha256", secondImageDigest)), true);
 
-    const response = await h.call(imageRoute);
+    const response = await h.call(imageRoute(firstDigest));
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("content-type"), "image/png");
-    assert.equal(response.headers.get("etag"), `"sha256-${imageDigest}"`);
-    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), image);
-    const head = await h.call(imageRoute, { method: "HEAD" });
+    assert.equal(response.headers.get("etag"), `"sha256-${firstImageDigest}"`);
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), firstImage);
+    const secondResponse = await h.call(imageRoute(secondDigest));
+    assert.equal(secondResponse.headers.get("content-type"), "image/jpeg");
+    assert.deepEqual(new Uint8Array(await secondResponse.arrayBuffer()), secondImage);
+    const sharedResponse = await h.call(imageRoute(secondDigest, 1));
+    assert.deepEqual(new Uint8Array(await sharedResponse.arrayBuffer()), firstImage);
+    const head = await h.call(imageRoute(firstDigest), { method: "HEAD" });
     assert.equal(head.status, 200);
-    assert.equal(head.headers.get("content-length"), String(image.length));
-    assert.equal((await h.call(imageRoute, { headers: { "if-none-match": `"sha256-${imageDigest}"` } })).status, 304);
-    assert.equal((await h.call(imageRoute.replace("/images/0", "/images/01"))).status, 400);
-    assert.equal((await h.call(imageRoute.replace("/images/0", "/images/1"))).status, 404);
+    assert.equal(head.headers.get("content-length"), String(firstImage.length));
+    assert.equal((await h.call(imageRoute(firstDigest), {
+      headers: { "if-none-match": `"sha256-${firstImageDigest}"` },
+    })).status, 304);
+    assert.equal((await h.call(imageRoute(firstDigest, 1))).status, 404);
+    assert.equal((await h.call(imageRoute(firstDigest).replace("/images/0", "/images/01"))).status, 400);
 
     const firstDelete = await h.call(dropVariant(firstDigest), { method: "DELETE", headers: {
       authorization: `Bearer ${DELETE_TOKEN}`,
     } });
     assert.equal(firstDelete.status, 204, h.logs.join("\n"));
-    assert.equal((await h.call(imageRoute)).status, 200, "other variant keeps release images");
+    assert.equal((await h.call(imageRoute(firstDigest))).status, 404);
+    assert.equal((await h.call(imageRoute(secondDigest))).status, 200, "other variant retains its images");
+    assert.equal(existsSync(join(h.dir, "sha256", firstImageDigest)), true, "shared image blob remains referenced");
     assert.equal((await h.call(dropVariant(secondDigest), { method: "DELETE", headers: {
       authorization: `Bearer ${DELETE_TOKEN}`,
     } })).status, 204);
-    assert.equal((await h.call(imageRoute)).status, 404);
-    assert.equal(existsSync(join(h.dir, "sha256", imageDigest)), false);
-  } finally { await h.done(); }
-});
-
-test("release variants cannot disagree on release-scoped image sets", async () => {
-  const first = await archive("1.0.0", "alpha", { zv902: "1.0.1600" }, [
-    { path: "screenshots/front.png", bytes: new Uint8Array([1]) },
-  ]);
-  const second = await archive("1.0.0", "alpha", { other: "2.0.0" }, [
-    { path: "screenshots/front.png", bytes: new Uint8Array([2]) },
-  ]);
-  const release: Release = { tag: "v1.0.0", id: 1, assetId: 11, zip: first, variants: [
-    { name: "tinkerglass-mod.zip", assetId: 11, zip: first },
-    { name: "tinkerglass-mod-second.zip", assetId: 12, zip: second },
-  ] };
-  const h = await harness({ "owner/any-name": [release] });
-  try {
-    assert.equal((await h.call(`${REPO}/-/releases/v1.0.0`, { method: "POST" })).status, 422);
-    assert.equal((await h.call(`${REPO}/-/releases`)).status, 404);
+    assert.equal((await h.call(imageRoute(secondDigest))).status, 404);
+    assert.equal(existsSync(join(h.dir, "sha256", firstImageDigest)), false);
+    assert.equal(existsSync(join(h.dir, "sha256", secondImageDigest)), false);
   } finally { await h.done(); }
 });
 
@@ -914,25 +913,27 @@ test("JWT-protected deletes cascade and retain digest data while shared", async 
   } finally { await h.done(); }
 });
 
-test("failed archive cleanup remains retryable after metadata deletion", async () => {
-  const zip = await archive("1.0.0");
+test("failed variant image cleanup remains retryable after metadata deletion", async () => {
+  const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+  const zip = await archive("1.0.0", "alpha", undefined, [{ path: "screenshots/front.png", bytes: image }]);
   const digest = await sha256Hex(zip);
+  const imageDigest = await sha256Hex(image);
   const h = await harness({ "owner/any-name": [{ tag: "v1.0.0", id: 1, assetId: 11, zip }] },
     { config: { adminPublicKey: ADMIN_PUBLIC_KEY } });
   const path = `${REPO}/-/releases/v1.0.0/mods/alpha/variants/${digest}`;
-  const blob = join(h.dir, "sha256", digest);
+  const imageBlob = join(h.dir, "sha256", imageDigest);
   try {
     assert.equal((await h.call(`${REPO}/-/releases/v1.0.0`, { method: "POST" })).status, 200);
-    rmSync(blob);
-    mkdirSync(blob);
+    rmSync(imageBlob);
+    mkdirSync(imageBlob);
     const failed = await h.call(path, { method: "DELETE", headers: { authorization: `Bearer ${DELETE_TOKEN}` } });
     assert.equal(failed.status, 500);
     assert.equal((await h.call(`${REPO}/-/releases/v1.0.0/mods`)).status, 404);
 
-    rmSync(blob, { recursive: true });
+    rmSync(imageBlob, { recursive: true });
     const retried = await h.call(path, { method: "DELETE", headers: { authorization: `Bearer ${DELETE_TOKEN}` } });
     assert.equal(retried.status, 204);
-    assert.ok(!existsSync(blob));
+    assert.ok(!existsSync(imageBlob));
   } finally { await h.done(); }
 });
 
@@ -1042,11 +1043,52 @@ test("migrates legacy cache metadata and rolls back invalid manifests", async ()
         const columns = migrated.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
         assert.ok(!columns.some(({ name }) => name === "first_seen" || name === "last_seen"), table);
       }
-      assert.equal((migrated.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 7);
+      assert.equal((migrated.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 8);
       assert.equal((migrated.prepare("SELECT COUNT(*) AS count FROM release_images").get() as { count: number }).count, 0);
       assert.equal((migrated.prepare("SELECT COUNT(*) AS count FROM release_pins").get() as { count: number }).count, 1);
       assert.equal((migrated.prepare("SELECT yanked FROM releases").get() as { yanked: string | null }).yanked, null);
     } finally { migrated.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("migrates release-scoped images to each cached variant", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tg-proxy-image-migration-"));
+  const db = new DatabaseSync(join(dir, "db.sqlite"));
+  const firstVariant = "a".repeat(64);
+  const secondVariant = "b".repeat(64);
+  db.exec(`CREATE TABLE mods (
+      key TEXT PRIMARY KEY, host TEXT NOT NULL, url TEXT NOT NULL, downloads INTEGER NOT NULL DEFAULT 0, stars INTEGER, latest TEXT);
+    CREATE TABLE releases (
+      mod TEXT NOT NULL, tag TEXT NOT NULL, mod_id TEXT NOT NULL, release_id INTEGER NOT NULL, asset_id INTEGER NOT NULL,
+      sha256 TEXT NOT NULL, size INTEGER NOT NULL, manifest TEXT NOT NULL, downloads INTEGER NOT NULL DEFAULT 0,
+      yanked TEXT, PRIMARY KEY (mod, tag, mod_id, sha256), UNIQUE (mod, tag, asset_id));
+    CREATE TABLE release_images (
+      mod TEXT NOT NULL, tag TEXT NOT NULL, mod_id TEXT NOT NULL, image_index INTEGER NOT NULL, path TEXT NOT NULL,
+      sha256 TEXT NOT NULL, size INTEGER NOT NULL, media_type TEXT NOT NULL,
+      PRIMARY KEY (mod, tag, mod_id, image_index), UNIQUE (mod, tag, mod_id, path));
+    INSERT INTO releases VALUES
+      ('github.com/owner/repo', 'v1.0.0', 'alpha', 1, 11, '${firstVariant}', 10, '{}', 0, NULL),
+      ('github.com/owner/repo', 'v1.0.0', 'alpha', 1, 12, '${secondVariant}', 11, '{}', 0, NULL);
+    INSERT INTO release_images VALUES
+      ('github.com/owner/repo', 'v1.0.0', 'alpha', 0, 'screenshots/front.png', '${"c".repeat(64)}', 8, 'image/png');
+    PRAGMA user_version = 7;`);
+  db.close();
+  try {
+    const store = new Store(dir);
+    try {
+      assert.equal((store.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 8);
+      const migratedImages = store.db.prepare(`SELECT variant_sha256, image_index, path
+        FROM release_images ORDER BY variant_sha256`).all() as {
+          variant_sha256: string; image_index: number; path: string;
+        }[];
+      assert.deepEqual(migratedImages.map(({ variant_sha256, image_index, path }) =>
+        ({ variant_sha256, image_index, path })), [
+        { variant_sha256: firstVariant, image_index: 0, path: "screenshots/front.png" },
+        { variant_sha256: secondVariant, image_index: 0, path: "screenshots/front.png" },
+      ]);
+      assert.equal(store.releaseImage("github.com/owner/repo", "v1.0.0", "alpha", firstVariant, 0)?.sha256,
+        "c".repeat(64));
+    } finally { store.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -1097,7 +1139,7 @@ test("concurrent proxy starts recheck migration state after acquiring the lock",
     await Promise.all([first, second]);
     const migrated = new Store(dir);
     try {
-      assert.equal((migrated.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 7);
+      assert.equal((migrated.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 8);
       assert.equal((migrated.db.prepare("SELECT COUNT(*) AS count FROM releases").get() as { count: number }).count, 1000);
     } finally { migrated.close(); }
   } finally {
@@ -1135,7 +1177,7 @@ test("removes timestamps from current proxy databases without losing cached data
         const columns = store.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
         assert.ok(!columns.some(({ name }) => name === "first_seen" || name === "last_seen"), table);
       }
-      assert.equal((store.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 7);
+      assert.equal((store.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 8);
       assert.equal(store.release("github.com/a/b", "v1.0.0")[0].yanked, null);
     } finally { store.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }

@@ -17,7 +17,8 @@ export interface ReleasePinRow {
   mod: string; tag: string; release_id: number; asset_id: number; sha256: string; size: number;
 }
 export interface ReleaseImageRow {
-  mod: string; tag: string; mod_id: string; image_index: number; path: string; sha256: string; size: number; media_type: string;
+  mod: string; tag: string; mod_id: string; variant_sha256: string; image_index: number;
+  path: string; sha256: string; size: number; media_type: string;
 }
 export interface CheckRow { checked_at: string; error: string | null; }
 
@@ -53,15 +54,16 @@ export class Store {
           mod TEXT NOT NULL, tag TEXT NOT NULL, mod_id TEXT NOT NULL, sha256 TEXT NOT NULL,
           PRIMARY KEY (mod, tag, mod_id, sha256));
         CREATE TABLE IF NOT EXISTS release_images (
-          mod TEXT NOT NULL, tag TEXT NOT NULL, mod_id TEXT NOT NULL, image_index INTEGER NOT NULL,
+          mod TEXT NOT NULL, tag TEXT NOT NULL, mod_id TEXT NOT NULL, variant_sha256 TEXT NOT NULL, image_index INTEGER NOT NULL,
           path TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, media_type TEXT NOT NULL,
-          PRIMARY KEY (mod, tag, mod_id, image_index), UNIQUE (mod, tag, mod_id, path));
+          PRIMARY KEY (mod, tag, mod_id, variant_sha256, image_index),
+          UNIQUE (mod, tag, mod_id, variant_sha256, path));
         CREATE TABLE IF NOT EXISTS bundles (digest TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (digest, id));
         CREATE TABLE IF NOT EXISTS checks (digest TEXT PRIMARY KEY, checked_at TEXT NOT NULL, error TEXT);
         CREATE TABLE IF NOT EXISTS lookup_generations (digest TEXT PRIMARY KEY, generation INTEGER NOT NULL);
       `);
       let currentVersion = (this.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
-      if (currentVersion > 7) throw new Error(`unsupported proxy database version ${currentVersion}`);
+      if (currentVersion > 8) throw new Error(`unsupported proxy database version ${currentVersion}`);
       if (currentVersion < 2) {
         const columns = this.db.prepare("PRAGMA table_info(releases)").all() as unknown as { name: string }[];
         if (!columns.some((column) => column.name === "mod_id")) {
@@ -117,7 +119,28 @@ export class Store {
         this.db.exec("PRAGMA user_version = 6");
         currentVersion = 6;
       }
-      if (currentVersion < 7) this.db.exec("PRAGMA user_version = 7");
+      if (currentVersion < 7) {
+        this.db.exec("PRAGMA user_version = 7");
+        currentVersion = 7;
+      }
+      if (currentVersion < 8) {
+        const columns = this.db.prepare("PRAGMA table_info(release_images)").all() as unknown as { name: string }[];
+        if (!columns.some((column) => column.name === "variant_sha256")) {
+          this.db.exec(`ALTER TABLE release_images RENAME TO release_images_old;
+            CREATE TABLE release_images (
+              mod TEXT NOT NULL, tag TEXT NOT NULL, mod_id TEXT NOT NULL, variant_sha256 TEXT NOT NULL,
+              image_index INTEGER NOT NULL, path TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL,
+              media_type TEXT NOT NULL, PRIMARY KEY (mod, tag, mod_id, variant_sha256, image_index),
+              UNIQUE (mod, tag, mod_id, variant_sha256, path));
+            INSERT INTO release_images
+              (mod, tag, mod_id, variant_sha256, image_index, path, sha256, size, media_type)
+            SELECT i.mod, i.tag, i.mod_id, r.sha256, i.image_index, i.path, i.sha256, i.size, i.media_type
+              FROM release_images_old i JOIN releases r
+              ON r.mod = i.mod AND r.tag = i.tag AND r.mod_id = i.mod_id;
+            DROP TABLE release_images_old;`);
+        }
+        this.db.exec("PRAGMA user_version = 8");
+      }
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
@@ -147,11 +170,11 @@ export class Store {
     return this.db.prepare("SELECT * FROM release_pins WHERE mod = ? AND tag = ? ORDER BY asset_id")
       .all(key, tag) as unknown as ReleasePinRow[];
   }
-  releaseImage(key: string, tag: string, modId: string, index: number): ReleaseImageRow | undefined {
-    return this.db.prepare(`SELECT mod, tag, mod_id, image_index, path, sha256, size, media_type
-      FROM release_images WHERE mod = ? AND tag = ? AND mod_id = ? AND image_index = ?
-      AND EXISTS (SELECT 1 FROM releases WHERE mod = ? AND tag = ? AND mod_id = ?)`)
-      .get(key, tag, modId, index, key, tag, modId) as unknown as ReleaseImageRow | undefined;
+  releaseImage(key: string, tag: string, modId: string, variantSha256: string, index: number): ReleaseImageRow | undefined {
+    return this.db.prepare(`SELECT mod, tag, mod_id, variant_sha256, image_index, path, sha256, size, media_type
+      FROM release_images WHERE mod = ? AND tag = ? AND mod_id = ? AND variant_sha256 = ? AND image_index = ?
+      AND EXISTS (SELECT 1 FROM releases WHERE mod = ? AND tag = ? AND mod_id = ? AND sha256 = ?)`)
+      .get(key, tag, modId, variantSha256, index, key, tag, modId, variantSha256) as unknown as ReleaseImageRow | undefined;
   }
   variant(key: string, tag: string, modId: string, digest: string): ReleaseRow | undefined {
     return this.db.prepare("SELECT * FROM releases WHERE mod = ? AND tag = ? AND mod_id = ? AND sha256 = ?")
@@ -183,15 +206,15 @@ export class Store {
       const pin = this.db.prepare(`INSERT INTO release_pins (mod, tag, release_id, asset_id, sha256, size)
         VALUES (?, ?, ?, ?, ?, ?)`);
       const image = this.db.prepare(`INSERT INTO release_images
-        (mod, tag, mod_id, image_index, path, sha256, size, media_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+          (mod, tag, mod_id, variant_sha256, image_index, path, sha256, size, media_type)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       for (const r of rows) {
         insert.run(r.mod, r.tag, r.mod_id, r.release_id, r.asset_id, r.sha256, r.size, r.manifest);
         pin.run(r.mod, r.tag, r.release_id, r.asset_id, r.sha256, r.size);
       }
-      const modIds = new Set(rows.map((row) => row.mod_id));
-      for (const modId of modIds)
-        for (const item of images.filter((entry) => entry.mod_id === modId))
-          image.run(m.key, rows[0].tag, modId, item.image_index, item.path, item.sha256, item.size, item.media_type);
+      for (const item of images)
+        image.run(m.key, rows[0].tag, item.mod_id, item.variant_sha256, item.image_index,
+          item.path, item.sha256, item.size, item.media_type);
       for (const blob of staged) {
         this.commitStagedBlob(blob.digest, blob.path);
         published.push(blob.digest);
@@ -240,7 +263,15 @@ export class Store {
     return this.deleteCached("mod = ? AND tag = ? AND mod_id = ?", [key, tag, modId]);
   }
   deleteVariant(key: string, tag: string, modId: string, digest: string): boolean {
-    return this.deleteCached("mod = ? AND tag = ? AND mod_id = ? AND sha256 = ?", [key, tag, modId, digest]);
+    const ownerValues = [key, tag, modId];
+    const pending = this.db.prepare(`SELECT 1 FROM pending_blob_cleanup
+      WHERE mod = ? AND tag = ? AND mod_id = ? LIMIT 1`).get(...ownerValues) !== undefined;
+    const deleted = this.deleteCached("mod = ? AND tag = ? AND mod_id = ? AND sha256 = ?", [key, tag, modId, digest]);
+    if (!deleted && pending) {
+      this.cleanupPending("mod = ? AND tag = ? AND mod_id = ?", ownerValues);
+      return true;
+    }
+    return deleted;
   }
   deleteAttestations(digest: string) {
     this.db.exec("BEGIN IMMEDIATE");
@@ -274,15 +305,15 @@ export class Store {
       this.db.prepare(`DELETE FROM releases WHERE ${where}`).run(...values);
       for (const digest of new Set(rows.map((row) => row.sha256))) this.invalidateLookup(digest);
       const imageCleanup = new Map<string, { mod: string; tag: string; mod_id: string }>();
-      for (const owner of owners) {
-        if (this.db.prepare("SELECT 1 FROM releases WHERE mod = ? AND tag = ? AND mod_id = ? LIMIT 1")
-          .get(owner.mod, owner.tag, owner.mod_id)) continue;
-        const images = this.db.prepare("SELECT sha256 FROM release_images WHERE mod = ? AND tag = ? AND mod_id = ?")
-          .all(owner.mod, owner.tag, owner.mod_id) as unknown as { sha256: string }[];
+      for (const row of rows) {
+        const images = this.db.prepare(`SELECT sha256 FROM release_images
+          WHERE mod = ? AND tag = ? AND mod_id = ? AND variant_sha256 = ?`)
+          .all(row.mod, row.tag, row.mod_id, row.sha256) as unknown as { sha256: string }[];
         for (const image of images)
-          imageCleanup.set(image.sha256, { mod: owner.mod, tag: owner.tag, mod_id: owner.mod_id });
-        this.db.prepare("DELETE FROM release_images WHERE mod = ? AND tag = ? AND mod_id = ?")
-          .run(owner.mod, owner.tag, owner.mod_id);
+          imageCleanup.set(image.sha256, row);
+        this.db.prepare(`DELETE FROM release_images
+          WHERE mod = ? AND tag = ? AND mod_id = ? AND variant_sha256 = ?`)
+          .run(row.mod, row.tag, row.mod_id, row.sha256);
       }
       for (const { mod, tag } of new Map(rows.map((row) => [`${row.mod}\0${row.tag}`, row])).values())
         this.db.prepare(`DELETE FROM release_pins WHERE mod = ? AND tag = ?

@@ -317,15 +317,19 @@ typedef struct __attribute__((packed)) {
 } gui_blend_t;
 typedef int (*blending_set_fn)(void *disp, signed char plane, void *cfg);
 
-/* 1 while an app holds LOCK_EX on `path`; a stale file is removed */
+/* 1 while an app holds LOCK_EX on `path`; with `what`, a stale file is removed. The overlay's lock
+ * is only looked at (NULL): its writer may have opened the file between the look and an unlink,
+ * and would then hold a lock on a file no one sees */
 static int lock_held(const char *path, const char *what) {
     int fd = open(path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return 0;
     int held = flock(fd, LOCK_SH | LOCK_NB) != 0;   /* the owner holds LOCK_EX */
     if (!held) {
         flock(fd, LOCK_UN);
-        unlink(path);                                /* stale: owner is gone */
-        TG_LOG(H, TG_INFO, "%s: owner gone, request removed", what);
+        if (what) {
+            unlink(path);                            /* stale: owner is gone */
+            TG_LOG(H, TG_INFO, "%s: owner gone, request removed", what);
+        }
     }
     close(fd);
     return held;
@@ -678,7 +682,7 @@ out:
  * the file is mapped anew and copied whole. */
 static void overlay_poll(void) {
     struct stat st;
-    int show = lock_held(g_ovl_lock, "overlay") && !overlay_blocked();
+    int show = lock_held(g_ovl_lock, NULL) && !overlay_blocked();
     if (g_om && (!show || stat(g_ovl, &st) < 0 || st.st_ino != g_om->ino)) {
         if (api_ui_post(overlay_remove, g_om) < 0) return;   /* queue full: next round */
         g_om = NULL;

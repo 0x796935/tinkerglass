@@ -640,10 +640,13 @@ static void overlay_apply(void *arg) {
     void *root = __atomic_load_n(&g_root, __ATOMIC_RELAXED);
     uint32_t seq = tg_popup_begin(hd);
     if (!root || ew_load() <= 0 || !E.set_enabled || !seq) goto out;
-    if (g_ovl_group && g_ovl_parent != root) {
+    /* the worker queued it while the screen was clear; a menu or popup may have come since */
+    if (g_ovl_group && (g_ovl_parent != root || overlay_blocked())) {
         E.remove(g_ovl_parent, g_ovl_group);
         g_ovl_group = g_ovl_raw = NULL;
+        __atomic_store_n(&g_ovl_have, 0, __ATOMIC_RELAXED);
     }
+    if (overlay_blocked()) goto out;
     tg_popup_rect a = { 0, 0, hd->w, hd->h };
     if (!g_ovl_group) {
         XPoint sz = { hd->w, hd->h }, dl = { 0, 0 };
@@ -672,7 +675,14 @@ static void overlay_apply(void *arg) {
         a = tg_popup_area(hd, seq, __atomic_load_n(&g_ovl_have, __ATOMIC_RELAXED));
         if (popup_copy(g_ovl_raw, hd, a) < 0) goto out;
     }
-    __atomic_store_n(&g_ovl_have, tg_popup_end(hd, seq) ? seq : 0, __ATOMIC_RELAXED);
+    /* torn (the mod wrote meanwhile): the whole of its newest frame, a few times, before anything is drawn; a card
+     * that stays torn is not drawn, and the next frame is copied whole */
+    for (int again = 0; !tg_popup_end(hd, seq); again++) {
+        if (again == 3 || !(seq = tg_popup_begin(hd))) { __atomic_store_n(&g_ovl_have, 0, __ATOMIC_RELAXED); goto out; }
+        a = (tg_popup_rect){ 0, 0, hd->w, hd->h };
+        if (popup_copy(g_ovl_raw, hd, a) < 0) goto out;
+    }
+    __atomic_store_n(&g_ovl_have, seq, __ATOMIC_RELAXED);
     E.invalidate(g_ovl_group, (XRect){ a.x0, a.y0, a.x1, a.y1 });
 out:
     __atomic_store_n(&g_ovl_pending, 0, __ATOMIC_RELEASE);

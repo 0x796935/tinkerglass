@@ -9,7 +9,7 @@ import { sha256Hex, type FileEntry } from "../../core/src/bundle.ts";
 import { device } from "../../core/src/contract.ts";
 import { validateManifest } from "../../core/src/mod/manifest.ts";
 import { readModRelease, writeModRelease } from "../../core/src/mod/release.ts";
-import { localBuildModDirs as trackedBuildModDirs } from "../src/build.ts";
+import { trackedBuildModDirs } from "../src/build.ts";
 import { livePanels } from "../src/panel-dev.ts";
 import { buildPanelHtml } from "../src/panel-build.ts";
 

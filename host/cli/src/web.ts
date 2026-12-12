@@ -13,6 +13,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, normalize, sep } from "node:path";
 import { promisify } from "node:util";
+import { readBundle } from "../../core/src/bundle.ts";
 import proxyContract from "../../../contract/mod-proxy.json" with { type: "json" };
 import { isCore } from "../../core/src/mod/manifest.ts";
 import { build, findNdk, localBuildModDirs, selectBuildMods } from "./build.ts";
@@ -35,7 +36,7 @@ export function launchVite(env: NodeJS.ProcessEnv): ChildProcess {
   return spawn(process.execPath, [vite, "dev", "--open", "/app/"], { cwd: WEB, env, stdio: "inherit" });
 }
 
-async function serveLocalMods(dirs: string[], env: NodeJS.ProcessEnv, out: (s: string) => void, liveReload: boolean): Promise<number> {
+async function serveLocalMods(dirs: string[], env: NodeJS.ProcessEnv, out: (s: string) => void, liveReload: boolean, experimental: boolean): Promise<number> {
   const updateLocalIds = () => {
     const mods = selectedLocalMods();
     env.VITE_TG_LOCAL_MOD_IDS = mods.map(({ manifest }) => manifest.id).join(",");
@@ -72,6 +73,7 @@ async function serveLocalMods(dirs: string[], env: NodeJS.ProcessEnv, out: (s: s
         try {
           const { stdout } = await promisify(execFile)(process.execPath, [
             join(ROOT, "host/cli/src/main.ts"), "dev", "build", "--json", `--out=${tmp}`,
+            ...(experimental ? ["--experimental"] : []),
           ], { cwd: ROOT, env, signal: controller.signal, maxBuffer: 2 * 1024 * 1024 });
           const result = JSON.parse(stdout.trim().split("\n").at(-1) ?? "") as { ok?: boolean; zip?: string; error?: string };
           if (!result.ok || !result.zip) throw new Error(result.error ?? "local mod build returned no bundle");
@@ -216,13 +218,14 @@ register("web", {
   run: async (a, out) => {
     let env = { ...process.env };
     setProxyEnv(a, env);
+    const staticBuild = a.flags.has("build");
     const modsRoot = join(ROOT, "mods");
     const liveReload = a.flags.has("live-reload");
     if (liveReload && ["pr", "bundle", "build"].some((flag) => a.flags.has(flag)))
       throw new Error("--live-reload requires the local dev server and cannot be combined with --pr, --bundle or --build");
     const ndk = !!findNdk();
     if (liveReload && !ndk) throw new Error("--live-reload requires the Android NDK");
-    const found = a.flags.has("bundle") || a.flags.has("pr") ? [] : localBuildModDirs(ROOT);
+    const found = staticBuild || a.flags.has("bundle") || a.flags.has("pr") ? [] : localBuildModDirs(ROOT);
     if (found.length && !ndk) out("no Android NDK: local mods in ./mods are not built");
     const localMods = ndk ? found : [];
     const dirs = localMods.length ? [modsRoot] : [];
@@ -242,12 +245,17 @@ register("web", {
     if (!zip) {
       if (ndk) {
         out("building the mods…");
-        zip = join(ROOT, (await build(ROOT, { log: a.json ? undefined : (s) => out(`  ${s}`) })).zip);
+        zip = join(ROOT, (await build(ROOT, { coreOnly: staticBuild, experimental: a.flags.has("experimental"), log: a.json ? undefined : (s) => out(`  ${s}`) })).zip);
       } else {
         const sha = execFileSync("git", ["-C", ROOT, "rev-parse", "HEAD"]).toString().trim();
         out(`no Android NDK: using the CI bundle of ${sha.slice(0, 8)}…`);
         zip = ciBundle(sha);
       }
+    }
+    if (staticBuild) {
+      const bundle = await readBundle(new Uint8Array(readFileSync(zip)), "local");
+      if (bundle.meta.mods.some(({ manifest }) => !isCore(manifest.id)))
+        throw new Error("static sites require a core-only bundle; build one with ./tg dev build --core-only");
     }
     mkdirSync(join(WEB, "static/bundle"), { recursive: true });
     copyFileSync(zip, join(WEB, "static/bundle/tinkerglass.zip"));
@@ -256,7 +264,7 @@ register("web", {
     if (typeof a.flags.get("source-pr") === "string") { env.VITE_TG_SOURCE = "preview"; env.VITE_TG_PR = String(a.flags.get("source-pr")); }
     // vite's own entry through this Node (node_modules/.bin/vite is a shell script, vite.cmd on Windows)
     const vite = [join(ROOT, "node_modules/vite/bin/vite.js")];
-    if (a.flags.has("build")) {
+    if (staticBuild) {
       rmSync(join(WEB, "build"), { recursive: true, force: true });
       execFileSync(process.execPath, [...vite, "build"], { cwd: WEB, env, stdio: a.json ? "ignore" : "inherit" });
       out("static site in host/web/build", { ok: true, dir: "host/web/build" });
@@ -264,7 +272,7 @@ register("web", {
     }
     env = devServerEnv(env);
     out("starting http://localhost:5173/app/ (WebUSB works on localhost); Ctrl-C to stop");
-    if (localMods.length && !a.flags.has("bundle")) return await serveLocalMods(dirs, env, (s) => out(s), liveReload);
+    if (localMods.length && !a.flags.has("bundle")) return await serveLocalMods(dirs, env, (s) => out(s), liveReload, a.flags.has("experimental"));
     const p = launchVite(env);
     return await new Promise<number>((res) => {
       p.once("error", (error) => { out(`dev server failed: ${error.message}`); res(1); });

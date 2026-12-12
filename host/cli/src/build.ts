@@ -2,7 +2,7 @@
 // and write the bundle (out/tinkerglass-<version>.zip). Every ELF is checked for
 // allowed dependencies; the total code size is checked against the budget.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, globSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { BUNDLE_SCHEMA, readBundle, sha256Hex, writeBundle, type BundleMeta, type BundleMod, type FileEntry, type Label } from "../../core/src/bundle.ts";
@@ -129,11 +129,12 @@ export function discoverMods(root: string): { dir: string; manifest: Manifest }[
  * carried mod requires comes with it, or the bundle could not be installed. */
 export function modsForBuild<T extends { manifest: Manifest }>(
   mods: T[],
-  opts: { only?: string[]; experimental?: boolean } = {},
+  opts: { only?: string[]; experimental?: boolean; localIds?: string[] } = {},
 ): T[] {
   const byId = new Map(mods.map((m) => [m.manifest.id, m.manifest]));
   const carried = new Set( mods.filter(({ manifest }) =>
-    (!isAlpha(manifest) || !!opts.experimental || !!opts.only?.includes(manifest.id)) &&
+    (isCore(manifest.id) || !isAlpha(manifest) || !!opts.experimental ||
+      !!opts.only?.includes(manifest.id) || !!opts.localIds?.includes(manifest.id)) &&
     (!opts.only || isCore(manifest.id) || opts.only.includes(manifest.id))).map((m) => m.manifest.id));
   const add = (id: string) => {
     const m = byId.get(id);
@@ -158,6 +159,12 @@ function modDirsAt(paths: string[], allowEmpty = false): string[] {
 }
 
 export function localBuildModDirs(root: string): string[] {
+  const dir = join(root, "mods-external");
+  if (!existsSync(dir)) return [];
+  return modDirsAt([dir], true);
+}
+
+export function trackedBuildModDirs(root: string): string[] {
   const dir = join(root, "mods");
   if (!existsSync(dir)) return [];
   return modDirsAt([dir], true);
@@ -169,18 +176,22 @@ export function selectBuildMods(
   if (opts.coreOnly && (opts.only || opts.externalMod))
     throw new Error("--core-only cannot be combined with --only or an explicit mod");
   const discovered = discoverMods(root);
-  const dirs = opts.coreOnly ? [] : opts.externalMod ? modDirsAt([opts.externalMod]) : localBuildModDirs(root);
-  const local = dirs.map((dir) => {
-    const manifest = validateManifest(JSON.parse(readFileSync(join(dir, "mod.json"), "utf8")), dir);
-    if (manifest.schema !== 3) throw new Error(`${dir}: local mods require manifest schema 3`);
-    return { dir, manifest };
-  });
-  const ids = new Set<string>();
-  for (const { manifest } of local) {
-    if (ids.has(manifest.id)) throw new Error(`duplicate local mod id ${manifest.id}`);
-    ids.add(manifest.id);
-  }
-  return [...modsForBuild(discovered, opts), ...local.filter(({ manifest }) => !opts.only || opts.only.includes(manifest.id))];
+  const readMods = (dirs: string[], kind: string) => {
+    const ids = new Set<string>();
+    return dirs.map((dir) => {
+      const manifest = validateManifest(JSON.parse(readFileSync(join(dir, "mod.json"), "utf8")), dir);
+      if (manifest.schema !== 3) throw new Error(`${dir}: ${kind} mods require manifest schema 3`);
+      if (ids.has(manifest.id)) throw new Error(`duplicate ${kind} mod id ${manifest.id}`);
+      ids.add(manifest.id);
+      return { dir, manifest };
+    });
+  };
+  if (opts.coreOnly) return discovered;
+  const tracked = opts.externalMod ? [] : readMods(trackedBuildModDirs(root), "tracked");
+  const local = readMods(opts.externalMod ? modDirsAt([opts.externalMod]) : localBuildModDirs(root), "local");
+  const overrides = new Set(local.map(({ manifest }) => manifest.id));
+  const mods = [...tracked.filter(({ manifest }) => !overrides.has(manifest.id)), ...local];
+  return modsForBuild([...discovered, ...mods], { ...opts, localIds: local.map(({ manifest }) => manifest.id) });
 }
 
 /** The version a build gets: package.json's plus a suffix, so no build shares a version with a
@@ -214,9 +225,11 @@ export async function build(
   const tc = toolchain(ndk);
   const version = buildVersion(root);
   const out = opts.out ?? join(root, "out");
-  const stage = join(out, "build/files");
-  const objs = join(out, "build/tmp");
-  rmSync(join(out, "build"), { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
+  const buildDir = mkdtempSync(join(out, ".tinkerglass-build-"));
+  try {
+  const stage = join(buildDir, "files");
+  const objs = join(buildDir, "tmp");
   mkdirSync(stage, { recursive: true });
   mkdirSync(objs, { recursive: true });
 
@@ -404,7 +417,6 @@ export async function build(
   const zipPath = join(out, `tinkerglass-${version}.zip`);
   writeFileSync(zipPath, zip);
   writeFileSync(join(out, "bundle.json"), JSON.stringify(meta, null, 2) + "\n");
-  rmSync(objs, { recursive: true, force: true });
   return {
     version,
     zip: relative(root, zipPath),
@@ -413,6 +425,7 @@ export async function build(
     mods: meta.mods.map((m) => m.manifest.id),
     warnings,
   };
+  } finally { rmSync(buildDir, { recursive: true, force: true }); }
 }
 
 /** Build a standalone mod archive from an external checkout and optional prebuilt panel. */

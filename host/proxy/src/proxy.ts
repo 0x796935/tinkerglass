@@ -126,13 +126,24 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
     };
   }
 
-  function pinned(rows: ReleasePinRow[], fr: ForgeRelease) {
-    if (rows.length !== fr.assets.length || rows.some((row) => {
-      const asset = fr.assets.find((a) => a.assetId === row.asset_id);
-      return row.release_id !== fr.releaseId || !asset ||
-        (asset.size !== undefined && asset.size !== row.size) || (asset.sha256 !== undefined && asset.sha256 !== row.sha256);
-    }))
-      throw new ProxyError(502, "release changed upstream");
+  /** Pair each pin with its upstream asset; ids may change when a release is recreated, content may not. */
+  function pinned(rows: ReleasePinRow[], fr: ForgeRelease): { row: ReleasePinRow; asset: ForgeAsset }[] {
+    if (rows.length !== fr.assets.length) throw new ProxyError(502, "release changed upstream");
+    const used = new Set<ForgeAsset>();
+    return rows.map((row) => {
+      const asset = fr.assets.find((a) => !used.has(a) && (a.sha256 !== undefined
+        ? a.sha256 === row.sha256
+        : a.assetId === row.asset_id && fr.releaseId === row.release_id));
+      if (!asset || (asset.size !== undefined && asset.size !== row.size)) throw new ProxyError(502, "release changed upstream");
+      used.add(asset);
+      return { row, asset };
+    });
+  }
+
+  function repin(ref: Ref, fr: ForgeRelease, pairs: { row: ReleasePinRow; asset: ForgeAsset }[]) {
+    if (pairs.every(({ row, asset }) => row.release_id === fr.releaseId && row.asset_id === asset.assetId)) return;
+    store.repin(ref.key, fr.tag, fr.releaseId, pairs.map(({ row, asset }) => [row.asset_id, asset.assetId]));
+    log(`release ${ref.key}@${fr.tag} was recreated upstream with identical archives; ids updated`);
   }
 
   async function download(ref: Ref, asset: ForgeAsset): Promise<Uint8Array> {
@@ -189,10 +200,8 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
       let rows: ReleaseRow[];
       let fresh = false;
       if (existing.length) {
-        const pins = store.releasePins(ref.key, fr.tag);
-        pinned(pins, fr);
-        for (const row of pins) {
-          const asset = fr.assets.find((a) => a.assetId === row.asset_id)!;
+        const pairs = pinned(store.releasePins(ref.key, fr.tag), fr);
+        for (const { row, asset } of pairs) {
           if (asset.sha256 !== undefined) continue;
           let bytes: Uint8Array | undefined;
           try { bytes = await download(ref, asset); }
@@ -204,7 +213,8 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
           if (bytes && (bytes.length !== row.size || sha256(bytes) !== row.sha256))
             throw new ProxyError(502, "release changed upstream");
         }
-        rows = existing;
+        repin(ref, fr, pairs);
+        rows = store.release(ref.key, fr.tag);
       } else {
         rows = [];
         const staged: { digest: string; path: string }[] = [];
@@ -286,11 +296,12 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
       log(`blob ${row.sha256} missing or corrupt; downloading ${ref.key}@${row.tag} again`);
       const fr = await ref.forge.release(ref.path, row.tag);
       if (fr.tag !== row.tag) throw new ProxyError(502, "forge returned a different tag");
-      pinned(store.releasePins(ref.key, row.tag), fr);
-      const asset = fr.assets.find((a) => a.assetId === row.asset_id)!;
+      const pairs = pinned(store.releasePins(ref.key, row.tag), fr);
+      const asset = pairs.find((pair) => pair.row.asset_id === row.asset_id)!.asset;
       const fresh = await download(ref, asset);
       if (sha256(fresh) !== row.sha256 || fresh.length !== row.size) throw new ProxyError(502, "release changed upstream");
       if (!store.repairBlob(row.sha256, fresh)) throw new ProxyError(404, "mod variant not found");
+      repin(ref, fr, pairs);
     });
     const repaired = await store.openBlob(row.sha256);
     if (!repaired) throw new Error(`blob ${row.sha256} missing or corrupt after repair`);

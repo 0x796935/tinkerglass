@@ -148,9 +148,10 @@ the proxy does not select variants or verify that the requesting device is compa
   unreferenced content-addressed blobs, which are not catalog entries.
 - Size: rejected if the GitHub-reported size exceeds `maxArchiveBytes`, enforced while streaming, and checked against the
   reported size and digest when present. Cache hits obey the current limit. Upstream JSON is limited to 2 MiB.
-- Identity pin: per tag, the release ID and complete set of asset IDs, archive digests and sizes do not change. A mismatch is a 502. Without a
-  GitHub-reported digest the archive is downloaded again to compare; if that download fails transiently, the cached
-  archive is served.
+- Identity pin: per tag, the complete set of archive digests and sizes does not change. A mismatch is a 502. If GitHub
+  recreated the release (new release and asset IDs, same digests), the pin and the cached IDs are updated; the IDs are
+  hints. Without a GitHub-reported digest the IDs must match and the archive is downloaded again to compare; if that
+  download fails transiently, the cached archive is served.
 - Repository moves are rejected; select the new repository explicitly.
 - Prereleases and drafts are rejected.
 - Yanked variants answer 410 and stay listed, marked. Announcement still indexes the release.

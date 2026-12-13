@@ -177,6 +177,21 @@ export class Store {
     return this.db.prepare("SELECT * FROM release_pins WHERE mod = ? AND tag = ? ORDER BY asset_id")
       .all(key, tag) as unknown as ReleasePinRow[];
   }
+  /** Move a release to new upstream ids; contents are unchanged. */
+  repin(key: string, tag: string, releaseId: number, assets: [from: number, to: number][]) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const table of ["releases", "release_pins"]) {
+        this.db.prepare(`UPDATE ${table} SET release_id = ?, asset_id = -asset_id WHERE mod = ? AND tag = ?`).run(releaseId, key, tag);
+        const move = this.db.prepare(`UPDATE ${table} SET asset_id = ? WHERE mod = ? AND tag = ? AND asset_id = ?`);
+        for (const [from, to] of assets) move.run(to, key, tag, -from);
+      }
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
   releaseImage(key: string, tag: string, modId: string, variantSha256: string, index: number): ReleaseImageRow | undefined {
     return this.db.prepare(`SELECT mod, tag, mod_id, variant_sha256, image_index, path, sha256, size, media_type
       FROM release_images WHERE mod = ? AND tag = ? AND mod_id = ? AND variant_sha256 = ? AND image_index = ?

@@ -1460,6 +1460,41 @@ test("concurrent tagged requests cache the same release", async () => {
   } finally { await h.done(); }
 });
 
+test("a release recreated with identical archives keeps serving and takes the new ids", async () => {
+  const zip = await archive("1.0.0");
+  const digest = await sha256Hex(zip);
+  const releases: Record<string, Release[]> = { "owner/any-name": [{ tag: "v1.0.0", id: 1, assetId: 11, zip }] };
+  const h = await harness(releases);
+  try {
+    assert.equal((await h.call(`${REPO}/-/releases/v1.0.0`, { method: "POST" })).status, 200);
+    Object.assign(releases["owner/any-name"][0], { id: 5, assetId: 55 });
+    const announced = await h.call(`${REPO}/-/releases/v1.0.0`, { method: "POST" });
+    assert.equal(announced.status, 200);
+    const view = await announced.json() as { releases: { releaseId: number; mods: { alpha: { assetId: number }[] } }[] };
+    assert.equal(view.releases[0].releaseId, 5);
+    assert.equal(view.releases[0].mods.alpha[0].assetId, 55);
+    const got = await h.call(`${REPO}/-/releases/v1.0.0/mods/alpha/variants/${digest}/archive`);
+    assert.equal(got.status, 200);
+    assert.equal(got.headers.get("x-mod-release-id"), "5");
+    assert.equal(got.headers.get("x-mod-asset-id"), "55");
+    await got.arrayBuffer();
+    releases["owner/any-name"][0].zip = zip.slice();
+    releases["owner/any-name"][0].zip[0] ^= 1;
+    assert.equal((await h.call(`${REPO}/-/releases/v1.0.0`, { method: "POST" })).status, 502);
+  } finally { await h.done(); }
+});
+
+test("a recreated release without an upstream digest is rejected", async () => {
+  const zip = await archive("1.0.0");
+  const releases: Record<string, Release[]> = { "owner/any-name": [{ tag: "v1.0.0", id: 1, assetId: 11, zip, digest: false }] };
+  const h = await harness(releases);
+  try {
+    assert.equal((await h.call(`${REPO}/-/releases/v1.0.0`, { method: "POST" })).status, 200);
+    Object.assign(releases["owner/any-name"][0], { id: 5, assetId: 55 });
+    assert.equal((await h.call(`${REPO}/-/releases/v1.0.0`, { method: "POST" })).status, 502);
+  } finally { await h.done(); }
+});
+
 test("a tagged GET and an announcement share one lookup", async () => {
   const first = await archive("1.0.0");
   const second = await archive("2.0.0");

@@ -4,6 +4,7 @@ import type { GitHubRelease } from "../github-mod.ts";
 import { readModRelease } from "./release.ts";
 import { modSource, sameModSource, type ModSource } from "./source.ts";
 
+/** Source, tag and sha256 identify a release; `releaseId` and `assetId` are GitHub hints that change when it is recreated. */
 export interface ModReleaseIdentity {
   schema: 1;
   source: string;

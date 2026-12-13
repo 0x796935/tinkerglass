@@ -477,7 +477,9 @@ test("installed snapshot verifies indexed release metadata and identifies legacy
   assert.equal((await fetchInstalledMods(exact, read))[0].digest, release.digest);
   await assert.rejects(fetchInstalledMods(exact, async () => { throw new Error("release missing"); }), /alpha: release missing/);
   await assert.rejects(fetchInstalledMods(exact, async () => ({ ...release, archive: new Uint8Array([0]) })), /digest mismatch/);
-  await assert.rejects(fetchInstalledMods(exact, async () => ({ ...release, releaseId: release.releaseId + 1 })), /identity changed/);
+  const recreated = { ...release, releaseId: release.releaseId + 1, assetId: release.assetId + 1 };
+  assert.equal((await fetchInstalledMods(exact, async () => recreated))[0].digest, release.digest);
+  await assert.rejects(fetchInstalledMods(exact, async () => ({ ...release, tag: "v9.9.9" })), /identity changed/);
   const wrong = { ...exact, mods: [{ ...exact.mods[0], release: { ...exact.mods[0].release!, files: [] } }] };
   await assert.rejects(fetchInstalledMods(wrong, read), /differs from installed metadata/);
   const metadataPath = `${root}/mods/alpha/release.json`;

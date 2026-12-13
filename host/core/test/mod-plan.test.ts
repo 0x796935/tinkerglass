@@ -426,6 +426,10 @@ test("custom GitHub hosts retain their source across install and update previews
     return release;
   }, async () => { throw new Error("unexpected latest lookup"); });
   assert.equal(kept.changes[0].action, "keep");
+  const recreated = { ...release, releaseId: release.releaseId + 1, assetId: release.assetId + 1 };
+  const recreatedKept = await planMarketplace(platform, snapshot([release]), [], [], null,
+    async () => recreated, async () => { throw new Error("unexpected latest lookup"); });
+  assert.equal(recreatedKept.changes[0].action, "keep");
   const updated = await planMarketplaceUpdates(platform, snapshot([release]), [], null,
     async () => { throw new Error("unexpected exact lookup"); }, async (input) => {
       assert.equal(input.url, source.url);

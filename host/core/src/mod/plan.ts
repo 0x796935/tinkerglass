@@ -106,7 +106,7 @@ function releaseAction(mod: InstalledMod, identity: ModReleaseIdentity): "keep" 
   const previous = mod.release?.identity;
   return mod.local ? "replace-source" : !previous ? "migrate"
     : previous.source !== identity.source ? "replace-source"
-    : JSON.stringify(previous) !== JSON.stringify(identity) ? "update" : "keep";
+    : previous.tag !== identity.tag || previous.sha256 !== identity.sha256 ? "update" : "keep";
 }
 
 function installedIdentity(mod: InstalledMod): NonNullable<MarketplaceChange["from"]> {

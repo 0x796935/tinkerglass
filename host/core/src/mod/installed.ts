@@ -309,8 +309,8 @@ export async function fetchInstalledMods(
       throw new Error(`cannot download installed release for ${mod.id}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
     const release = await verifyModReleaseIdentity(source, installed.identity, downloaded.archive);
+    // GitHub ids are hints: a recreated release keeps its tag and bytes but gets new ones
     if (downloaded.source.url !== installed.identity.source || downloaded.tag !== installed.identity.tag ||
-        downloaded.releaseId !== installed.identity.releaseId || downloaded.assetId !== installed.identity.assetId ||
         downloaded.digest !== installed.identity.sha256)
       throw new Error(`downloaded release identity changed for ${mod.id}`);
     if (release.mod.meta.manifest.id !== mod.id || release.mod.meta.manifest.version !== mod.version ||

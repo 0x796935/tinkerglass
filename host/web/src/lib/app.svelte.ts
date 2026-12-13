@@ -601,7 +601,30 @@ class App {
     throw new Error("installed metadata is unavailable");
   }
 
+  /** ADB that ensureGoggles took for the marketplace page because no way to the goggles was up. */
+  private marketplaceAdb = false;
+
+  /** The marketplace reads the installed set and prepares plans through `g`. Right after an install
+   *  the control link is still being re-opened and there is none; use ADB until it is back. */
+  async ensureGoggles(): Promise<void> {
+    if (this.g || !this.usb || this.disconnected || this.lost) return;
+    const d = await WebAdbDevice.connect(false, this.usb);
+    if (this.g) { await d.close().catch(() => {}); return; }
+    this.adopt(d);
+    this.marketplaceAdb = true;
+    this.log("connected ADB for the marketplace (the control link is not up yet)");
+  }
+
+  /** The marketplace page was left: hand the USB device back to the control link. */
+  async releaseMarketplace(): Promise<void> {
+    if (!this.marketplaceAdb) return;
+    this.marketplaceAdb = false;
+    if (this.busy || this.devMode || !this.usb || !this.dev || this.link) return;
+    if (await this.tinkerglassDevice()) await this.releaseAdb();
+  }
+
   async installedSnapshot(): Promise<InstalledMods | null> {
+    await this.ensureGoggles();
     const goggles = this.g;
     if (!goggles) throw new Error("Connect the goggles in the app to view installed mod details.");
     const snapshot = await this.previewSnapshot(goggles, this.link, this.dev);
@@ -642,6 +665,7 @@ class App {
       throw new Error("local mods are only available from the local development server");
     if (localIds.length && !allowUntrusted)
       throw new Error("local mods require the Developer setting for untrusted mods");
+    await this.ensureGoggles();
     const goggles = this.g, link = this.link, dev = this.dev;
     if (!goggles) throw new Error("goggles disconnected");
     const snapshot = await this.previewSnapshot(goggles, link, dev);

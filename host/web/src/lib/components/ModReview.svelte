@@ -1,9 +1,16 @@
 <script lang="ts">
   import type { LocalPlan, MarketplaceChange, MarketplacePlan } from "#core/mod/plan.ts";
-  import { reviewWarnings } from "#web/mod-review.ts";
+  import { platformAction, reviewWarnings } from "#web/mod-review.ts";
   import Icon from "./Icon.svelte";
 
-  let { prepared, localIds = [], trustedIds = [] }: { prepared: LocalPlan | MarketplacePlan; localIds?: string[]; trustedIds?: string[] } = $props();
+  let { prepared, localIds = [], trustedIds = [], currentVersion = null, downgrade = false }: {
+    prepared: LocalPlan | MarketplacePlan; localIds?: string[]; trustedIds?: string[];
+    /** tinkerglass' version on the goggles, null when it is not installed */
+    currentVersion?: string | null;
+    downgrade?: boolean;
+  } = $props();
+  const platform = $derived(platformAction(currentVersion, prepared.plan.version, downgrade));
+  const platformLabels = { install: "Install", keep: "Keep", update: "Update", downgrade: "Downgrade" };
   const warnings = $derived(reviewWarnings(prepared, trustedIds));
   const names = $derived(new Map(prepared.plan.mods.map(({ manifest }) => [manifest.id, manifest.name])));
   const labels: Record<LocalPlan["changes"][number]["action"] | MarketplaceChange["action"], string> = {
@@ -31,8 +38,19 @@
       <span>{warnings.untrusted.join(", ")} {warnings.untrusted.length === 1 ? "does" : "do"} not come from the tinkerglass organization or a maintainer. Review their sources; mods run with device privileges.</span>
     </div>
   {/if}
-  {#if prepared.changes.length}
-    <ul class="changes" aria-label="Planned mod changes">
+  <ul class="changes" aria-label="Planned changes">
+    <li class="change">
+      <div class="change-head">
+        <div class="title"><strong>tinkerglass</strong><span class="small muted">platform</span></div>
+        <span class="pill" class:idle={platform === "keep"} class:warn={platform === "downgrade"}
+          class:accent={platform === "install" || platform === "update"}>{platformLabels[platform]}</span>
+      </div>
+      <div class="versions">
+        <span><span class="muted small">Current</span> {currentVersion ?? "Not installed"}</span>
+        <span aria-hidden="true">→</span>
+        <span><span class="muted small">Planned</span> {prepared.plan.version}</span>
+      </div>
+    </li>
       {#each prepared.changes as change (change.id)}
         <li class="change">
           <div class="change-head">
@@ -67,17 +85,15 @@
           </details>
         </li>
       {/each}
-    </ul>
-  {:else}
-    <p class="small muted">No mod changes.</p>
-  {/if}
+  </ul>
+  {#if !prepared.changes.length}<p class="small muted">No mod changes.</p>{/if}
   {#each prepared.plan.warnings as warning}
     <p class="note warn" role="alert">{warning}</p>
   {/each}
 </div>
 
 <style>
-  .review { display: grid; gap: 14px; padding-top: 6px; border-top: 1px solid var(--line); min-width: 0; }
+  .review { display: grid; gap: 14px; min-width: 0; }
   .review-header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px; }
   .review-header > div { display: grid; gap: 6px; }
   .review-header .mono { overflow-wrap: anywhere; }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { app, localMods, type MarketplacePreview } from "#web/app.svelte.ts";
   import { fitsRamInstall } from "#core/plan.ts";
   import type { KnownMod } from "#core/mod/proxy.ts";
@@ -39,6 +39,7 @@
     finally { snapshotLoading = false; }
   }
   onMount(() => { void loadInstalled(); });
+  onDestroy(() => { void app.releaseMarketplace(); });
 
   function toggleMod(mod: KnownMod, isSelected: boolean) {
     const next = marketplaceSelection(mod, isSelected, installed, selectedMods, remove);
@@ -149,19 +150,28 @@
     </label>
   </section>{/if}
 
+  {#if !preview}
   <section class="card options" aria-labelledby="review-heading">
-    <div><h3 id="review-heading">Review changes</h3><p class="small muted">Check the exact plan before anything is installed.</p></div>
+    <div class="heading">
+      <span class="eyebrow">Next step</span>
+      <h3 id="review-heading">Review changes</h3>
+      <p class="small muted">Check the exact plan before anything is installed.</p>
+    </div>
     {#if selectedLocal.length}<p class="small muted">Local checkouts can only be tried until restart.</p>{/if}
-    {#if !preview}<div class="row">
-      <button class="primary" onclick={prepare} disabled={busy || adding || !!app.busy || snapshotLoading || !!snapshotError}>Preview changes</button>
+    <div class="row">
+      <button class="primary" onclick={prepare} disabled={busy || adding || !!app.busy || snapshotLoading || !!snapshotError}>Preview</button>
       {#if app.status?.installed}<button class="ghost" onclick={() => { app.screen = "overview"; }} disabled={busy || adding || !!app.busy}>Cancel</button>{/if}
-    </div>{/if}
+    </div>
     {#if error}<ErrorNote title="Could not prepare the preview" text={error} ondismiss={() => { error = ""; }} scroll />{/if}
-    {#if preview}
+    {#if app.claimError !== null}<UsbClaimNote scroll />{/if}
+    {#if app.error}<ErrorNote text={app.error} ondismiss={() => { app.error = null; }} scroll />{/if}
+  </section>
+  {:else}
+  <section class="card options" aria-label="Prepared plan">
     {#if preview.downgrade}
       <p class="note warn" role="alert">Platform downgrade: {preview.downgrade.from} → {preview.downgrade.to}. Review the retained mods before installing.</p>
     {/if}
-    <ModReview prepared={preview.prepared} localIds={selectedLocal} trustedIds={preview.trustedIds} />
+    <ModReview prepared={preview.prepared} localIds={selectedLocal} trustedIds={preview.trustedIds} currentVersion={preview.snapshot?.version ?? null} downgrade={!!preview.downgrade} />
     <p class="small muted">Installation uses the releases and ZIPs prepared for this preview.</p>
     <p class="small">Boot start: {preview.bootStart ? "keep armed on persistent install" : "off"}; temporary installs never arm boot start.</p>
     {#if preview.snapshot?.ram}<ErrorNote title="Temporary install active" text="End the temporary install and preview again before installing persistently." />{/if}
@@ -171,10 +181,10 @@
       <button onclick={() => apply(true)} disabled={busy || adding || !!app.busy || !!app.legacy?.running || !fitsRamInstall(preview.prepared.plan)}>Try until restart</button>
       <button class="ghost" onclick={() => { preview = null; }} disabled={busy || !!app.busy}>Cancel</button>
     </div>
-    {/if}
     {#if app.claimError !== null}<UsbClaimNote scroll />{/if}
     {#if app.error}<ErrorNote text={app.error} ondismiss={() => { app.error = null; }} scroll />{/if}
   </section>
+  {/if}
 </div>
 
 <style>
@@ -182,6 +192,8 @@
   .intro, .options { gap: 14px; }
   .section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
   .section-heading p, .options h3 + p { margin-top: 5px; }
+  .heading { display: grid; gap: 6px; }
+  .heading p { margin: 0; }
   .source-input { display: grid; gap: 6px; min-width: 0; font-weight: 620; }
   input[type="file"] { width: 100%; min-width: 0; }
 </style>

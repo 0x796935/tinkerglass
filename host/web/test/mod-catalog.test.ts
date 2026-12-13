@@ -6,7 +6,7 @@ import type { Bundle } from "../../core/src/bundle.ts";
 import type { InstalledMods } from "../../core/src/mod/installed.ts";
 import type { KnownMod } from "../../core/src/mod/proxy.ts";
 import { availableUpdates, catalogChoices, catalogReleases, compatibleManifest, compatibleReleases, filterMods, isInstalledRelease, isLegacyMod, marketplaceSelection, modSelectionKey, modVariantKey, spdxLicenseUrl, versionOptions, type ListedMod } from "../src/lib/mod-catalog.ts";
-import { reviewWarnings } from "../src/lib/mod-review.ts";
+import { platformAction, reviewWarnings } from "../src/lib/mod-review.ts";
 import { loadModDetails, type ModDetailsTarget } from "../src/lib/mod-details.ts";
 import { highlightJson } from "../src/lib/json-highlight.ts";
 
@@ -299,4 +299,12 @@ test("review warns for unverified releases and local archives, not verified rele
   const result = reviewWarnings(prepared, ["beta", "gamma"]);
   assert.deepEqual(result.untrusted, ["gamma"]);
   assert.deepEqual(result.experimental, ["alpha", "gamma"]);
+});
+
+test("the plan says what happens to tinkerglass itself", () => {
+  assert.equal(platformAction(null, "0.3.0"), "install");
+  assert.equal(platformAction("0.3.0", "0.3.0"), "keep");
+  assert.equal(platformAction("0.2.0", "0.3.0"), "update");
+  assert.equal(platformAction("0.3.0", "0.2.0", true), "downgrade");
+  assert.equal(platformAction("0.3.0-dev-b", "0.3.0-dev-a"), "update", "the install flow decides what a downgrade is");
 });

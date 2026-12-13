@@ -11,3 +11,12 @@ export function reviewWarnings(prepared: {
     .map(({ id }) => mods.find(({ manifest }) => manifest.id === id)?.manifest.name ?? id);
   return { experimental, untrusted };
 }
+
+export type PlatformAction = "install" | "keep" | "update" | "downgrade";
+
+/** What the plan does to tinkerglass itself; `downgrade` is the install flow's own verdict (build versions cannot be ordered here). */
+export function platformAction(current: string | null, planned: string, downgrade = false): PlatformAction {
+  if (current === null) return "install";
+  if (current === planned) return "keep";
+  return downgrade ? "downgrade" : "update";
+}

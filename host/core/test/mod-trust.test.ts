@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { modSource } from "../src/mod/source.ts";
-import { assessTrust, isTrusted, matchesTrust, NO_TRUST, TRUST_POLICY, trustSummary } from "../src/mod/trust.ts";
+import { assessTrust, isTrusted, matchesTrust, NO_TRUST, TRUST_POLICY, trustReason, trustSummary } from "../src/mod/trust.ts";
 
 const set = JSON.parse(readFileSync(new URL("./fixtures/attestation-set.json", import.meta.url), "utf8"));
 const bundles = set.bundles.map((bundle: unknown) => ({ bundle }));
@@ -47,4 +47,14 @@ test("invalid or foreign attestations prove nothing", async () => {
   assert.deepEqual((await assessTrust([{ bundle: { nope: true } }], doom, "v0.8.1", set.sha256)).trust, NO_TRUST);
   assert.deepEqual((await assessTrust([], doom, "v0.8.1", set.sha256)).trust, NO_TRUST);
   assert.equal(trustSummary(NO_TRUST), "no verified attestation");
+});
+
+test("the trust tooltip says why", () => {
+  assert.equal(trustReason({ provenance: true, org: true, maintainer: false }, 2),
+    "Trusted: built by GitHub Actions in the tinkerglass-org organization");
+  assert.equal(trustReason({ provenance: false, org: false, maintainer: true }),
+    "Trusted: attested by a tinkerglass maintainer (zuim, stv0g)");
+  assert.equal(trustReason(NO_TRUST), "Not trusted: no attestation from the tinkerglass-org organization or a tinkerglass maintainer");
+  assert.equal(trustReason({ provenance: true, org: false, maintainer: false }, 1),
+    "Not trusted: 1 attestation, but none from the tinkerglass-org organization or a tinkerglass maintainer; it was built by GitHub Actions from its own repository");
 });

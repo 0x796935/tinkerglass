@@ -48,6 +48,17 @@ export function trustSummary(trust: ModTrust): string {
   return roles.length ? roles.map((role) => TRUST_LABELS[role]).join(", ") : "no verified attestation";
 }
 
+/** Why a mod is, or is not, trusted: for a tooltip. */
+export function trustReason(trust: ModTrust, attestations: number | null = null): string {
+  const reasons: string[] = [];
+  if (trust.org) reasons.push(`built by GitHub Actions in the ${TRUST_POLICY.org} organization`);
+  if (trust.maintainer) reasons.push(`attested by a tinkerglass maintainer (${TRUST_POLICY.maintainers.join(", ")})`);
+  if (isTrusted(trust)) return `Trusted: ${reasons.join("; ")}`;
+  const found = attestations ? `${attestations} ${attestations === 1 ? "attestation" : "attestations"}, but none` : "no attestation";
+  const built = trust.provenance ? "; it was built by GitHub Actions from its own repository" : "";
+  return `Not trusted: ${found} from the ${TRUST_POLICY.org} organization or a tinkerglass maintainer${built}`;
+}
+
 function githubRepository(url: string | undefined): { owner: string; repo: string } | undefined {
   try {
     const parsed = new URL(url ?? "");

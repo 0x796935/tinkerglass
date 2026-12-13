@@ -69,6 +69,8 @@
   const sdk = $derived(app.bundle?.meta.sdk ?? device.sdk);
   let variants = $state<Record<string, string>>({});
   let loading = $state(true);
+  // the list stays as it is while a reload runs, and stays hidden until the first load is done
+  let loaded = $state(false);
   let error = $state("");
   let query = $state("");
   // each filter is the set of checked values; none checked means no restriction
@@ -129,6 +131,7 @@
     new Set(installed.filter(isLegacyMod).map((mod) => mod.id)),
   );
   const available = $derived.by<ListedMod[]>(() => {
+    if (!loaded) return [];
     const localMods = locals.filter(
       (mod) =>
         !!mod.manifest &&
@@ -141,7 +144,7 @@
         ),
     );
     const remote =
-      !loading && !error
+      !error
         ? catalogReleases(choices, {
             ...variants,
             ...installedVariants,
@@ -157,8 +160,7 @@
         ? installed
             .filter((mod) =>
               isLegacyMod(mod)
-                ? !loading &&
-                  !remote.some((item) => item.id === mod.id) &&
+                ? !remote.some((item) => item.id === mod.id) &&
                   !localMods.some((item) => item.id === mod.id)
                 : app.allowUntrusted &&
                   !(mod.local && localMods.some((item) => item.id === mod.id)) &&
@@ -368,7 +370,10 @@
       if (current === loadRevision)
         error = e instanceof Error ? e.message : String(e);
     } finally {
-      if (current === loadRevision) loading = false;
+      if (current === loadRevision) {
+        loading = false;
+        loaded = true;
+      }
     }
   }
   onMount(() => {
@@ -441,13 +446,12 @@
     </select>
   </label>
 </div>
-{#if loading}<p class="empty small muted" role="status">Loading known mods…</p>
-{:else if error}<ErrorNote
+{#if error}<ErrorNote
     title="Could not load the mods"
     text={error}
     onretry={load}
   />
-{:else if !available.length}<p class="empty small muted" role="status">
+{:else if loaded && !available.length}<p class="empty small muted" role="status">
     No mods available.
   </p>
 {/if}

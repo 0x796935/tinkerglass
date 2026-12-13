@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
   import { app, localMods, type MarketplacePreview } from "#web/app.svelte.ts";
   import { fitsRamInstall } from "#core/plan.ts";
   import type { KnownMod } from "#core/mod/proxy.ts";
@@ -170,9 +172,9 @@
   <header class="card intro">
     <div class="heading">
       <span class="eyebrow">Marketplace</span>
-      <h2>Install mods</h2>
+      <h2>{installed.length ? "Install or remove mods" : "Install mods"}</h2>
       <p class="muted">
-        Pick mods, review the plan, then install or try them until restart.
+        Check mods to install or keep them, uncheck installed mods to remove them, then review the plan.
       </p>
     </div>
     {#if !app.status?.installed}<ExperimentalWarning />{/if}
@@ -196,9 +198,7 @@
       <h3 id="marketplace-heading">Available mods</h3>
     </div>
     <p class="small muted">
-      Click on a title for details and manifest.{#if installed.length && !app.allowUntrusted}
-        Untrusted or unavailable installed mods are hidden; enable untrusted
-        mods in Developer settings to manage them.{/if}
+      Click on a title for details and manifest.
     </p>
     {#if installed.some(isLegacyMod)}
       <p class="note info">
@@ -303,6 +303,7 @@
             class="ghost"
             onclick={() => {
               app.screen = "overview";
+              void goto(resolve("/app"));
             }}
             disabled={busy || adding || !!app.busy}
           >

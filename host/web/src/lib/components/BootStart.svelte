@@ -2,6 +2,8 @@
   // "Start automatically at power-on": the one switch that makes the mods persistent, with
   // when it turns itself off, the last boot and the failed-start counter. The text is
   // host/core's (the CLI prints the same). It sits inside the status card ("Mods are running").
+  import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
   import { app } from "#web/app.svelte.ts";
   import { bootStartNote, bootStartPause, lastBoot, stateUnreadable } from "#core/bootstart.ts";
   import Icon from "./Icon.svelte";
@@ -15,7 +17,7 @@
   const fmt = (d: Date) => d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   let more = $state(false);
   // a try can't start at power-on (a restart ends it): offer what makes it possible instead
-  const keep = () => { app.screen = "install"; };
+  const keep = () => { app.screen = "install"; void goto(resolve("/app/install")); };
 </script>
 
 {#if ram}

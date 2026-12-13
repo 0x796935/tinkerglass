@@ -56,8 +56,8 @@ export function marketplaceSelection(
 ): { requests: KnownMod[]; removed: string[] } {
   const previous = installed.find((item) => item.id === mod.id);
   const next = requests.filter((item) => item.id !== mod.id);
-  // unselecting a mod that is installed from this source, or that has no source yet, removes it
-  if (selected) return { requests: next, removed: previous && (isLegacyMod(previous) || previous.release?.identity.source === mod.source.url)
+  // unselecting a mod that is installed from this source, locally, or as a legacy mod removes it
+  if (selected) return { requests: next, removed: previous && (isLegacyMod(previous) || !!previous.local || previous.release?.identity.source === mod.source.url)
     ? [...new Set([...removed, mod.id])] : removed };
   return {
     requests: isInstalledRelease(mod, installed) ? next : [...next, mod],

@@ -22,8 +22,8 @@
     downloads?: number | null;
     attestations?: number | null;
     trust?: ModTrust;
-    /** an install from before the marketplace: what happens to it */
-    migration?: "migrate" | "remove" | "unlisted";
+    /** an install from before the marketplace or local build: what happens to it */
+    migration?: "migrate" | "remove" | "unlisted" | "local-untrusted";
     yanked?: string;
     /** a newer release of this installed mod: its version, and whether it is chosen */
     update?: { version: string; chosen: boolean };
@@ -73,6 +73,7 @@
       <Icon name={migration === "migrate" ? "refresh" : "alert"} size={14} />
       {migration === "migrate" ? "Will be migrated to this marketplace release"
         : migration === "remove" ? "Will be removed"
+        : migration === "local-untrusted" ? "Installed locally — select a marketplace release to replace it, or uncheck to remove it"
         : "Not in the marketplace: unselect it to remove it"}
     </p>
   {/if}

@@ -2,6 +2,8 @@
   // Installed: what runs, start at power-on, the mods with their settings; logs and the rest
   // (developer, uninstall) one tab away. No pause switch: Stop plus start at power-on off does the
   // same; the kill switch (`tg boot never`) still shows here, with Resume, when it is on.
+  import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
   import { app } from "#web/app.svelte.ts";
   import BootStart from "./BootStart.svelte";
   import Developer from "./Developer.svelte";
@@ -62,16 +64,20 @@
   let confirmRemove = $state(false);
   const fwOk = $derived(app.fw?.status === "supported");
 
-  const without = (_id: string) => { app.screen = "install"; };
+  const openInstall = (screen: "install" | "marketplace") => {
+    app.screen = screen;
+    void goto(resolve("/app/install"));
+  };
+  const without = (_id: string) => { openInstall("install"); };
   // a full install of the installed mods (a new version, switched as a whole: no half-updated mix)
   const update = (ram: boolean) => {
-    if (installedMods.length) app.screen = "marketplace";
+    if (installedMods.length) openInstall("marketplace");
     else void app.install(app.update?.selection ?? app.selection(), { ram });
   };
   const upd = $derived(app.update);
   const down = $derived(upd ? null : app.downgrade);
   const downgrade = (ram: boolean) => {
-    if (installedMods.length) app.screen = "marketplace";
+    if (installedMods.length) openInstall("marketplace");
     else void app.install(app.downgrade?.selection ?? app.selection(), { ram, downgrade: true });
   };
   // a crash notice can be dismissed; it comes back only for a different crash
@@ -252,7 +258,7 @@
               </button>
             {/each}
           </div>
-          <button class="add-mods" onclick={() => (app.screen = "install")} disabled={!!app.busy}>
+          <button class="add-mods" onclick={() => openInstall("install")} disabled={!!app.busy}>
             <Icon name="puzzle" size={17} /> Add or remove mods
           </button>
         </aside>
@@ -272,7 +278,7 @@
         <h3>No mods installed yet</h3>
         <p class="muted">Only the core services are installed. Add a mod to see it here.</p>
       </div>
-      <div><button onclick={() => (app.screen = "install")} disabled={!!app.busy}><Icon name="puzzle" size={18} /> Add or remove mods</button></div>
+      <div><button onclick={() => openInstall("install")} disabled={!!app.busy}><Icon name="puzzle" size={18} /> Add or remove mods</button></div>
     {/if}
   {:else if tab === "logs"}
     <Logs />

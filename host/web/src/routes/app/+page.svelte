@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { afterNavigate } from "$app/navigation";
   import { app } from "#web/app.svelte.ts";
   import ErrorNote from "#web/components/ErrorNote.svelte";
   import Connect from "#web/components/Connect.svelte";
@@ -20,9 +21,16 @@
     if (app.busy && e.target instanceof Element && e.target.closest("button:disabled, input:disabled")) app.nudges++;
   };
 
-  // dev server only (stripped from builds): ?demo=<screen> shows a screen with made-up state
-  if (import.meta.env.DEV && typeof location !== "undefined" && location.search.includes("demo="))
+  const demo = import.meta.env.DEV && typeof location !== "undefined" && location.search.includes("demo=");
+  if (demo)
     void import("#web/demo.ts").then((m) => m.demo(new URLSearchParams(location.search).get("demo") ?? ""));
+
+  afterNavigate((nav) => {
+    if (!demo && nav.to?.route.id === "/app" && app.status?.installed &&
+        (app.screen === "install" || app.screen === "marketplace")) {
+      app.screen = "overview";
+    }
+  });
 </script>
 
 <svelte:head><title>tinkerglass — app</title></svelte:head>

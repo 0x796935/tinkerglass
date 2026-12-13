@@ -2,6 +2,8 @@
   // Install (or change the mods): the mods to choose from, already ticked as recommended,
   // one primary action, Install. "Try" (until the goggles restart) is the secondary one; on
   // previews it is also offered over an installed version.
+  import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
   import { app, localModIds } from "#web/app.svelte.ts";
   import { isAlpha, isCore, modMaturity, requiredIds, supportsFirmware, type Manifest } from "#core/mod/manifest.ts";
   import { device } from "#core/contract.ts";
@@ -124,7 +126,7 @@
       <button class="primary big" onclick={() => go(false)} disabled={blocked}>
         <Icon name="download" /> {reinstall ? `Install ${selected} mod${selected === 1 ? "" : "s"}` : "Install"}
       </button>
-      {#if reinstall}<button class="ghost" onclick={() => (app.screen = "overview")} disabled={!!app.busy}>Cancel</button>{/if}
+      {#if reinstall}<button class="ghost" onclick={() => { app.screen = "overview"; void goto(resolve("/app")); }} disabled={!!app.busy}>Cancel</button>{/if}
       <!-- not when installed (outside previews): a try would hide the installed mods until the next restart -->
       {#if !reinstall || preview}<button class="big ghost" onclick={() => go(true)} disabled={blocked}>Just try it (until restart)</button>{/if}
     </div>

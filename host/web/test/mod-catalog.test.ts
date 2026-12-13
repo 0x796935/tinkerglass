@@ -146,6 +146,12 @@ test("installed versions stay selected, can be removed, and untrusted variants s
   assert.equal(isLegacyMod(installed[0]), false);
   assert.deepEqual(marketplaceSelection(newer, false, legacy, [], []), { requests: [newer], removed: [] }, "selecting a legacy mod's release migrates it");
   assert.deepEqual(marketplaceSelection(newer, true, legacy, [newer], []), { requests: [], removed: ["alpha"] }, "unselecting it removes the legacy mod");
+  const localInstalled = [{
+    id: "alpha", version: "0.9.0", release: null,
+    local: { sha256: "f".repeat(64), meta: { schema: 1, sdk: "1.0.0", manifest: m, files: [] } },
+  }] as InstalledMods["mods"];
+  assert.deepEqual(marketplaceSelection(newer, false, localInstalled, [], []), { requests: [newer], removed: [] }, "selecting a release replaces a locally-installed mod");
+  assert.deepEqual(marketplaceSelection(newer, true, localInstalled, [newer], []), { requests: [], removed: ["alpha"] }, "unselecting it removes the locally-installed mod");
   assert.equal(catalogChoices([untrusted], installed, false, "zv902", "1.0.1600").length, 0);
   assert.equal(catalogChoices([untrusted], installed, true, "zv902", "1.0.1600").length, 1);
   assert.equal(catalogChoices([{ ...old, yanked: "unsafe" }], installed, false, "zv902", "2.0.0").length, 1);

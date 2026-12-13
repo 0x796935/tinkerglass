@@ -126,9 +126,16 @@
     if (localActive(mod.id)) onselect?.(mod, false);
     else onversion?.(mod);
   }
-  // installed before the marketplace: replaced by the same mod's release, or removed
+  // installed before the marketplace, or installed locally without Developer mode: replaced by a marketplace release, or removed
   const legacyIds = $derived(
     new Set(installed.filter(isLegacyMod).map((mod) => mod.id)),
+  );
+  const localUntrustedIds = $derived(
+    new Set(
+      installed
+        .filter((mod) => !!mod.local && !app.allowUntrusted && !locals.some((item) => item.id === mod.id))
+        .map((mod) => mod.id),
+    ),
   );
   const available = $derived.by<ListedMod[]>(() => {
     if (!loaded) return [];
@@ -159,11 +166,10 @@
       ...(onselectInstalled
         ? installed
             .filter((mod) =>
-              isLegacyMod(mod)
+              isLegacyMod(mod) || localUntrustedIds.has(mod.id)
                 ? !remote.some((item) => item.id === mod.id) &&
                   !localMods.some((item) => item.id === mod.id)
-                : app.allowUntrusted &&
-                  !(mod.local && localMods.some((item) => item.id === mod.id)) &&
+                : !(mod.local && localMods.some((item) => item.id === mod.id)) &&
                   !permitted.some(
                     (item) =>
                       item.id === mod.id &&
@@ -215,7 +221,7 @@
       return (
         item.kind === "installed" ||
         !!previousOf(item) ||
-        (item.kind === "remote" && legacyIds.has(item.mod.id)) ||
+        (item.kind === "remote" && (legacyIds.has(item.mod.id) || localUntrustedIds.has(item.mod.id))) ||
         (item.kind === "local" &&
           installed.some((mod) => mod.id === item.mod.id))
       );
@@ -228,15 +234,10 @@
   }
   const stateFiltered = $derived.by(() => {
     if (!origin.length) return available;
-    const bySource = new Set(
-      filterMods(
-        available,
-        "",
-        origin.filter((value) => value === "local" || value === "remote"),
-        "all",
-        "name",
-      ),
-    );
+    const sources = origin.filter((value) => value === "local" || value === "remote");
+    const bySource = sources.length
+      ? new Set(filterMods(available, "", sources, "all", "name"))
+      : new Set<ListedMod>();
     const states = origin.filter(
       (value) => value === "installed" || value === "updates",
     );
@@ -254,14 +255,15 @@
       status.length > 0 ||
       trust.length > 0,
   );
-  // a legacy mod starts out migrating to its marketplace release (once, so unselecting it sticks)
+  // a legacy or locally-installed mod (without Developer mode) starts out migrating to its marketplace release
   const preselected = new Set<string>();
   $effect(() => {
     if (!onselect || loading || error) return;
     for (const item of available) {
       if (
         item.kind !== "remote" ||
-        !legacyIds.has(item.mod.id) ||
+        item.mod.yanked !== undefined ||
+        (!legacyIds.has(item.mod.id) && !localUntrustedIds.has(item.mod.id)) ||
         preselected.has(item.mod.id)
       )
         continue;
@@ -288,13 +290,14 @@
   function migration(
     item: ListedMod,
     isSelected: boolean,
-  ): "migrate" | "remove" | "unlisted" | undefined {
-    if (!legacyIds.has(item.mod.id)) return undefined;
-    return !isSelected
-      ? "remove"
-      : item.kind === "installed"
-        ? "unlisted"
-        : "migrate";
+  ): "migrate" | "remove" | "unlisted" | "local-untrusted" | undefined {
+    const id = item.mod.id;
+    if (removed.includes(id)) return "remove";
+    if (legacyIds.has(id))
+      return !isSelected ? "remove" : item.kind === "installed" ? "unlisted" : "migrate";
+    if (localUntrustedIds.has(id))
+      return !isSelected ? "remove" : item.kind === "installed" ? "local-untrusted" : "migrate";
+    return undefined;
   }
   function itemSelected(item: ListedMod): boolean {
     const id = item.mod.id;

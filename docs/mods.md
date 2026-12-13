@@ -22,7 +22,7 @@ several of these.
 | User data | `data` | upload slots in the app; stored in `data/<id>/` |
 | Files | `assets` | installed next to the code |
 | Code for another processor | `build.images` | a raw image among the assets (the radio's Cortex-M7; see `mods/analog`) |
-| A web panel | `web.panel` | sandboxed browser iframe from its installed release or live-reload checkout |
+| A web panel | `web.panel` | sandboxed browser iframe from its installed release or local checkout |
 
 A mod needs code inside the stock UI or a program (or both). Modules whose id starts with
 `core.` are first-party and always installed (display, menu, settings, hub); their run and data
@@ -248,9 +248,9 @@ Panels have no separate open/close controls. Device access
 closes when leaving the mod tab, reloading, navigating or disconnecting. Older installs without stored panels
 need a reinstall; panels are never downloaded from the marketplace.
 For local checkout development, put the checkout under `./mods-external` and run
-`./tg web --live-reload`. Web edits rebuild the panel and reload its sandboxed iframe without
+`./tg web`. Web edits rebuild the panel and reload its sandboxed iframe without
 reinstalling the mod. Reloading resets panel state and closes its device session. The client
-is scoped to the installed manifest. In live-reload mode only the rebuilt `index.html` is
+is scoped to the installed manifest. For a local checkout only the rebuilt `index.html` is
 available through `asset()`; other panel assets require an installed panel. The install bundle
 rebuilds separately before it can be previewed.
 Installed panels run in an opaque-origin iframe without direct WebUSB access, but **can

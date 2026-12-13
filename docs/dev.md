@@ -64,7 +64,7 @@ old top-level names (`tg build`, `tg push`, …) still work but are no longer li
 |---|---|
 | `./tg dev build [--only=a,b] [--experimental] [--no-cache]` | compile everything, write `out/tinkerglass-<version>.zip` (regenerates `device/sdk/tg_contract.h` from `contract/` and each mod's `gen/tg_<id>_contract.h` from its `contract.json` first). Sources compile in parallel; each object is kept in `out/cache/obj` and reused while the toolchain and every file the compiler read for it are unchanged (a new header that shadows one already used is not noticed). Tracked alpha mods require `--experimental` or `--only`; local checkouts are included regardless of maturity. `--no-cache` compiles everything without it (release and attested builds) |
 | `./tg dev build --core-only` | build a platform-only bundle for marketplace composition, excluding local mods |
-| `./tg web [--bundle=zip] [--build] [--base=/x] [--experimental] [--live-reload]` | start the app with the working tree's bundle (or build the static site); alpha mods require Developer mode in the app to see them; local checkouts are included when building with the NDK |
+| `./tg web [--bundle=zip] [--build] [--base=/x] [--experimental]` | start the app with the working tree's bundle (or build the static site); alpha mods require Developer mode in the app to see them; local checkouts are included when building with the NDK |
 | `./tg web --local-proxy [--proxy-port=8787] [--proxy-dir=<dir>] [--proxy-config=<file>]` | the dev server also runs a local [mod proxy](mod-proxy.md) and points the app at it; without it the app gets the public proxy from `contract/mod-proxy.json`, or `VITE_TG_MOD_PROXY` from the environment. Running vite directly: `TG_MOD_PROXY_LOCAL=1` with `TG_MOD_PROXY_PORT`, `TG_MOD_PROXY_DIR`, `TG_MOD_PROXY_CONFIG` |
 | `./tg dev proto-mod --dir=<checkout>` | regenerate nanopb code declared by a standalone mod's `build.protos` |
 | `./tg web --pr=<n>` | serve the site CI built for pull request n on `localhost:2xxxx` (its own origin); the PR site uses a core-only bundle |
@@ -110,29 +110,27 @@ git clone https://github.com/example/tinkerglass-mod-sounds ./mods-external/soun
 ./tg dev build
 ./tg dev push sounds
 ./tg web
-./tg web --live-reload
 ```
 
-The web development server watches mod checkouts under `mods/`, rebuilds and
+The web development server watches mod checkouts under `mods-external/`, rebuilds and
 restarts after changes, and retains the last successful bundle on a build
 failure. The Mods page lists these local checkouts alongside remote mods. The
 browser reloads; deploying to the goggles is always manual. Building local mods
 needs the Android NDK; without it `tg web` skips them and serves this commit's CI
-bundle, and `--live-reload` fails. Local mods carry indexed metadata so later temporary
+bundle. Local mods carry indexed metadata so later temporary
 plans can retain them, including mods without panels. Local web panels are built
 into the bundle and installed with the mod; older installs without panel metadata
 need a reinstall. The app
 opens panels automatically instead of generic settings and data uploads, reading
-both local and remote panels from the goggles. Add `--live-reload` to rebuild local
-checkout panels on web edits and reload them in sandboxed iframes without restarting
-the app or reinstalling. Reloading resets panel state and closes its device session.
+both local and remote panels from the goggles. Web edits in a local checkout rebuild
+its panel and reload it in a sandboxed iframe without restarting the app or reinstalling. Reloading resets panel state and closes its device session.
 The installed manifest still scopes the panel's `PanelClient` API. The install bundle
 rebuilds separately; local previews wait for a successful rebuild. Manifest and native
 edits still require rebuilding and deploying. Live reload never replaces repository-sourced panels.
 `tg web --build` builds a core-only static site; its mod catalog comes from the
 proxy. A supplied `--bundle` must also be core-only for a static build. `--bundle`
-and `--pr` use their supplied bundle/site instead of local sources. `--live-reload`
-is limited to the local development server.
+and `--pr` use their supplied bundle/site instead of local sources, so they have no
+local mods and no live panels.
 
 Remote mod details use `/mod/<host>/<owner>/<repo>/<tag>`. Static hosts must rewrite those
 paths to `fallback.html` without redirecting the browser. The build supplies Cloudflare

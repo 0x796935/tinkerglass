@@ -244,6 +244,17 @@ static void dvr_poll_cmd(void) {
             __atomic_store_n(&DVR.replaying, 1, __ATOMIC_RELEASE);
             wake = 1;
         }
+    } else if (!strncmp(buf, "step ", 5)) {
+        if (DVR.replay_secs > 0 && DVR.r_count > 0) {
+            const long delta = strtol(buf + 5, NULL, 10);
+            long pos = (long)DVR.r_pos + delta;
+            if (pos < 0) pos = 0;
+            if ((size_t)pos >= DVR.r_count) pos = (long)(DVR.r_count - 1);
+            DVR.r_pos = (size_t)pos;
+            if (delta == 1 || delta == -1) DVR.paused = 1;
+            DVR.r_next_us = 0;
+            wake = 1;
+        }
     } else if (!strncmp(buf, "pause", 5)) {
         if (DVR.replay_secs > 0) {
             DVR.paused = !DVR.paused;
@@ -817,15 +828,16 @@ static void status(int mhz) {
     __atomic_store_n(&DVR.has_video, linked && video, __ATOMIC_RELAXED);
     pthread_mutex_lock(&DVR.mu);
     const int dvr_cap = DVR.cap_secs, dvr_secs = DVR.avail_secs, dvr_rep = DVR.replay_secs, dvr_pau = DVR.paused;
+    const size_t dvr_pos = DVR.r_pos, dvr_len = DVR.r_count;
     pthread_mutex_unlock(&DVR.mu);
     snprintf(t, sizeof t, "state=viewing\nlink=%d\nvideo=%d\nnoise=%u\nsync=%u\nsignal_db=%d\nchannel=%s\nfreq_mhz=%d\nstandard=%s\n"
-             "dvr_cap=%d\ndvr_secs=%d\ndvr_replay=%d\ndvr_paused=%d\n",
+             "dvr_cap=%d\ndvr_secs=%d\ndvr_replay=%d\ndvr_paused=%d\ndvr_pos=%zu\ndvr_len=%zu\n",
              ok * 2 > n, video, pct, n ? 100 * ok / n : 0, (int)lrint(20 * log10((peak < 1 ? 1 : peak) / 2047.0)) - g_gain - 30, g_name, mhz,
-             D.out_h == 288 ? "PAL" : "NTSC", dvr_cap, dvr_secs, dvr_rep, dvr_pau);
+             D.out_h == 288 ? "PAL" : "NTSC", dvr_cap, dvr_secs, dvr_rep, dvr_pau, dvr_pos, dvr_len);
     /* It is on flash: at once when something changed, else every 3 s (the service waits 6) */
     static int was = -1, same;
     const int now = (ok * 2 > n) | video << 1 | (D.out_h == 288) << 2 | (dvr_cap > 0) << 3 | (dvr_secs > 0) << 4 | (dvr_rep > 0) << 5 | dvr_pau << 6;
-    if (g_fields >= 60 && now == was && ++same < 3) return;
+    if (!dvr_rep && g_fields >= 60 && now == was && ++same < 3) return;
     if (later(LATER_STATUS, g_status, t)) { was = now; same = 0; }
 }
 
@@ -1105,12 +1117,14 @@ int main(int argc, char **argv) {
             pthread_mutex_unlock(&C.mu);
         } else if (end) { fprintf(stderr, "the stream broke\n"); rc = 1; break; }
         const uint64_t t = now_us();
-        if (g_status && DVR.cmd_path[0] && __atomic_load_n(&DVR.cap_secs, __ATOMIC_RELAXED) > 0 && t - dvr_last >= 150000u) {
+        const uint64_t dvr_poll_us = __atomic_load_n(&DVR.replaying, __ATOMIC_RELAXED) ? 40000u : 150000u;
+        if (g_status && DVR.cmd_path[0] && __atomic_load_n(&DVR.cap_secs, __ATOMIC_RELAXED) > 0 && t - dvr_last >= dvr_poll_us) {
             later_call(LATER_DVR_CMD, dvr_poll_cmd);
             dvr_last = t;
         }
         if (!g_status && t - last >= 2000000) { report((t - last) / 1e6); last = t; }
-        if (g_status && t - last >= (g_fields < 60 ? 250000 : 1000000)) {
+        const uint64_t st_poll_us = __atomic_load_n(&DVR.replaying, __ATOMIC_RELAXED) ? 150000u : (g_fields < 60 ? 250000u : 1000000u);
+        if (g_status && t - last >= st_poll_us) {
             status(mhz); clock_keep(); last = t;
             /* the filters change at once; another bandwidth needs a new stream, which the service starts */
             const int wide = set.wide, combine = set.combine;

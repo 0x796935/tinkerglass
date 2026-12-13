@@ -339,9 +339,10 @@ static void draw(tg_ui *ui, const state_t *s, int has_dvr, int focus, const char
     tile(ui, T_CHANNEL, has_dvr, focus == T_CHANNEL, "CHANNEL", ch, NULL, pending ? C_PENDING : C_VALUE, focus == T_CHANNEL, 0, 0);
     if (has_dvr) {
         char dv[16];
-        if (s->dvr_secs > 0) snprintf(dv, sizeof dv, "%d s", s->dvr_secs);
+        if (s->dvr_cap <= 0) snprintf(dv, sizeof dv, "Off");
+        else if (s->dvr_secs > 0) snprintf(dv, sizeof dv, "%d s", s->dvr_secs);
         else snprintf(dv, sizeof dv, "--");
-        tile(ui, T_DVR, has_dvr, focus == T_DVR, "DVR", dv, NULL, s->dvr_secs > 0 ? C_VALUE : C_DIM, 0, 0, 0);
+        tile(ui, T_DVR, has_dvr, focus == T_DVR, "DVR", dv, NULL, s->dvr_cap > 0 && s->dvr_secs > 0 ? C_VALUE : C_DIM, 0, 0, 0);
     }
     /* what OK would tune, or what the last OK did */
     if (apply_note) tile(ui, T_FREQ, has_dvr, 0, "FREQUENCY", apply_note, NULL, C_PENDING, 0, 0, 0);
@@ -370,7 +371,7 @@ int main(void)
     state_t s = { 0 };
     load_conf(&s);
     load_status(&s);
-    const int has_dvr = s.dvr_cap > 0;
+    const int has_dvr = 1;
     tg_ui *ui = tg_ui_open_popup_at("analog", bar_x(has_dvr), BAR_Y, bar_w(has_dvr), BAR_H);
     if (!ui) return 1;
     tg_ui_key_sounds(ui);
@@ -411,8 +412,8 @@ int main(void)
                 if (r == 0) close_after = 1;
                 else { search_note = r == -2 ? "Armed" : "Failed"; search_armed = 0; }
             } else if (focus == T_DVR) {
-                if (s.dvr_secs > 0 && open_dvr() == 0) close_after = 1;
-                else apply_note = s.dvr_secs > 0 ? "Failed" : "Empty";
+                if (open_dvr() == 0) close_after = 1;
+                else apply_note = "Failed";
             } else if (s.band != s.tuned_band || s.channel != s.tuned_channel) {
                 const int r = tune(&s);
                 if (r == 0) { s.tuned_band = s.band; s.tuned_channel = s.channel; }

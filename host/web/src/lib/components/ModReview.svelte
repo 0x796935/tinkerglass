@@ -19,7 +19,66 @@
     keep: "Keep", add: "Add", update: "Update", "replace-source": "Change source", migrate: "Migrate",
     remove: "Remove", downgrade: "Downgrade", "add-local": "Add local", "replace-with-local": "Use local",
   };
+  const changed = $derived(prepared.changes.filter((change) => changeAction(change) !== "keep"));
+  const kept = $derived(prepared.changes.filter((change) => changeAction(change) === "keep"));
+  const unchangedSummary = $derived.by(() => {
+    const parts: string[] = [];
+    if (platform === "keep") parts.push("tinkerglass");
+    if (kept.length) parts.push(`${kept.length} ${kept.length === 1 ? "mod" : "mods"}`);
+    return `Unchanged (${parts.join(" + ")})`;
+  });
 </script>
+
+{#snippet platformCard()}
+  <li class="change">
+    <div class="change-head">
+      <div class="title"><strong>tinkerglass</strong><span class="small muted">platform</span></div>
+      <span class="pill" class:idle={platform === "keep"} class:warn={platform === "downgrade"}
+        class:accent={platform === "install" || platform === "update"}>{platformLabels[platform]}</span>
+    </div>
+    <div class="versions">
+      <span><span class="muted small">Current</span> {currentVersion ?? "Not installed"}</span>
+      <span aria-hidden="true">→</span>
+      <span><span class="muted small">Planned</span> {prepared.plan.version}</span>
+    </div>
+  </li>
+{/snippet}
+
+{#snippet modChange(change: LocalPlan["changes"][number] | MarketplaceChange)}
+  {@const action = changeAction(change)}
+  <li class="change">
+    <div class="change-head">
+      <div class="title"><strong>{names.get(change.id) ?? change.id}</strong><span class="small muted mono">{change.id}</span></div>
+      <span class="pill" class:idle={action === "keep"} class:warn={action === "remove" || action === "downgrade"}
+        class:accent={action !== "keep" && action !== "remove" && action !== "downgrade"}>{labels[action]}</span>
+    </div>
+    <div class="versions">
+      <span><span class="muted small">Current</span> {change.from?.version ?? "Not installed"}</span>
+      <span aria-hidden="true">→</span>
+      <span><span class="muted small">Planned</span> {change.to?.version ?? "Removed"}</span>
+    </div>
+    {#if change.to?.capabilities.length}<p class="small"><strong>Declared behavior:</strong> {change.to.capabilities.join("; ")}</p>{/if}
+    {#if change.to?.panel}<p class="small muted">Includes a web panel</p>{/if}
+    <details>
+      <summary>Source and verification</summary>
+      {#each [{ label: "Current", value: change.from }, { label: "Planned", value: change.to }] as item (item.label)}
+        {#if item.value}
+          <div class="source">
+            <strong>{item.label}</strong>
+            {#if item.value.identity}
+              <span>{item.value.identity.source} · {item.value.identity.tag}</span>
+              <code>sha256:{item.value.identity.sha256}</code>
+            {:else if item.value.localSha256}
+              <span>{item.label === "Planned" && localIds.includes(change.id) ? "Local directory" : "Local archive"}</span><code>sha256:{item.value.localSha256}</code>
+            {:else}
+              <span>{item.label === "Current" ? "Legacy or local source unknown" : "Local directory"}</span>
+            {/if}
+          </div>
+        {/if}
+      {/each}
+    </details>
+  </li>
+{/snippet}
 
 <div class="review">
   <div class="review-header">
@@ -40,69 +99,36 @@
       <span>{warnings.untrusted.join(", ")} {warnings.untrusted.length === 1 ? "does" : "do"} not come from the tinkerglass organization or a maintainer. Review their sources; mods run with device privileges.</span>
     </div>
   {/if}
-  <ul class="changes" aria-label="Planned changes">
-    {#if endsTry}
-      <li class="change">
-        <div class="change-head">
-          <div class="title"><strong>Temporary install</strong><span class="small muted">first step</span></div>
-          <span class="pill warn">End</span>
-        </div>
-        <p class="small muted">
-          Installing persistently first ends the running temporary install: the stock UI returns,
-          then this plan is installed. If the install fails, the goggles keep what was on them
-          before the temporary install.
-        </p>
-      </li>
-    {/if}
-    <li class="change">
-      <div class="change-head">
-        <div class="title"><strong>tinkerglass</strong><span class="small muted">platform</span></div>
-        <span class="pill" class:idle={platform === "keep"} class:warn={platform === "downgrade"}
-          class:accent={platform === "install" || platform === "update"}>{platformLabels[platform]}</span>
-      </div>
-      <div class="versions">
-        <span><span class="muted small">Current</span> {currentVersion ?? "Not installed"}</span>
-        <span aria-hidden="true">→</span>
-        <span><span class="muted small">Planned</span> {prepared.plan.version}</span>
-      </div>
-    </li>
-      {#each prepared.changes as change (change.id)}
-        {@const action = changeAction(change)}
+  {#if endsTry || platform !== "keep" || changed.length}
+    <ul class="changes" aria-label="Planned changes">
+      {#if endsTry}
         <li class="change">
           <div class="change-head">
-            <div class="title"><strong>{names.get(change.id) ?? change.id}</strong><span class="small muted mono">{change.id}</span></div>
-            <span class="pill" class:idle={action === "keep"} class:warn={action === "remove" || action === "downgrade"}
-              class:accent={action !== "keep" && action !== "remove" && action !== "downgrade"}>{labels[action]}</span>
+            <div class="title"><strong>Temporary install</strong><span class="small muted">first step</span></div>
+            <span class="pill warn">End</span>
           </div>
-          <div class="versions">
-            <span><span class="muted small">Current</span> {change.from?.version ?? "Not installed"}</span>
-            <span aria-hidden="true">→</span>
-            <span><span class="muted small">Planned</span> {change.to?.version ?? "Removed"}</span>
-          </div>
-          {#if change.to?.capabilities.length}<p class="small"><strong>Declared behavior:</strong> {change.to.capabilities.join("; ")}</p>{/if}
-          {#if change.to?.panel}<p class="small muted">Includes a web panel</p>{/if}
-          <details>
-            <summary>Source and verification</summary>
-            {#each [{ label: "Current", value: change.from }, { label: "Planned", value: change.to }] as item (item.label)}
-              {#if item.value}
-                <div class="source">
-                  <strong>{item.label}</strong>
-                  {#if item.value.identity}
-                    <span>{item.value.identity.source} · {item.value.identity.tag}</span>
-                    <code>sha256:{item.value.identity.sha256}</code>
-                  {:else if item.value.localSha256}
-                    <span>{item.label === "Planned" && localIds.includes(change.id) ? "Local directory" : "Local archive"}</span><code>sha256:{item.value.localSha256}</code>
-                  {:else}
-                    <span>{item.label === "Current" ? "Legacy or local source unknown" : "Local directory"}</span>
-                  {/if}
-                </div>
-              {/if}
-            {/each}
-          </details>
+          <p class="small muted">
+            Installing persistently first ends the running temporary install: the stock UI returns,
+            then this plan is installed. If the install fails, the goggles keep what was on them
+            before the temporary install.
+          </p>
         </li>
-      {/each}
-  </ul>
-  {#if !prepared.changes.length}<p class="small muted">No mod changes.</p>{/if}
+      {/if}
+      {#if platform !== "keep"}{@render platformCard()}{/if}
+      {#each changed as change (change.id)}{@render modChange(change)}{/each}
+    </ul>
+  {:else}
+    <p class="small muted">No changes.</p>
+  {/if}
+  {#if platform === "keep" || kept.length}
+    <details class="unchanged">
+      <summary>{unchangedSummary}</summary>
+      <ul class="changes" aria-label="Unchanged items">
+        {#if platform === "keep"}{@render platformCard()}{/if}
+        {#each kept as change (change.id)}{@render modChange(change)}{/each}
+      </ul>
+    </details>
+  {/if}
   {#each prepared.plan.warnings as warning}
     <p class="note warn" role="alert">{warning}</p>
   {/each}
@@ -120,6 +146,9 @@
   .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
   .versions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
   details { font-size: 13px; border-top: 1px solid var(--line-strong); padding-top: 8px; }
+  details.unchanged { border-top: 0; padding-top: 0; }
+  details.unchanged > summary { cursor: pointer; font-weight: 560; }
+  details.unchanged > .changes { margin-top: 10px; }
   summary { color: var(--muted); }
   .source { display: grid; gap: 3px; padding-top: 8px; }
   code { overflow-wrap: anywhere; }

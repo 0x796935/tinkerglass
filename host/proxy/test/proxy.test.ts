@@ -2441,6 +2441,17 @@ test("proxy rejects forge configuration and unsupported hosts", async () => {
   assert.equal(parseConfig({ refreshSeconds: 0 }).refreshSeconds, 0);
   assert.throws(() => parseConfig({ adminPublicKey: 123 }), /adminPublicKey/);
   assert.equal(parseConfig({}, { TG_PROXY_ADMIN_PUBLIC_KEY: ADMIN_PUBLIC_KEY }).adminPublicKey, ADMIN_PUBLIC_KEY);
+  const keyDir = mkdtempSync(join(tmpdir(), "tg-proxy-key-file-"));
+  try {
+    const keyFile = join(keyDir, "admin-public.pem");
+    writeFileSync(keyFile, ADMIN_PUBLIC_KEY);
+    assert.equal(parseConfig({}, { TG_PROXY_ADMIN_PUBLIC_KEY_FILE: keyFile }).adminPublicKey, ADMIN_PUBLIC_KEY);
+    assert.throws(() => parseConfig({}, { TG_PROXY_ADMIN_PUBLIC_KEY_FILE: join(keyDir, "missing.pem") }), /cannot read/);
+    assert.throws(() => parseConfig({}, { TG_PROXY_ADMIN_PUBLIC_KEY: ADMIN_PUBLIC_KEY, TG_PROXY_ADMIN_PUBLIC_KEY_FILE: keyFile }),
+      /only one of/);
+  } finally {
+    rmSync(keyDir, { recursive: true, force: true });
+  }
   assert.throws(() => parseConfig({ uploadToken: "secret" }), /unknown config key/);
   assert.throws(() => parseConfig({}, { TG_PROXY_UPLOAD_TOKEN: "secret" }), /no longer supported/);
   await assert.rejects(serveProxy({ host: "", env: {} }), /invalid --host/);

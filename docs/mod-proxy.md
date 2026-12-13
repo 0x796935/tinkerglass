@@ -211,7 +211,7 @@ database per variant and changed through the admin API; `yanked` is not a config
 |---|---|
 | `refreshSeconds` | 3600; integer from 0 to 2147483 seconds between star refreshes, 0 turns the refresh off |
 | `maxArchiveBytes` | `device.limits.ram_bytes` (also the maximum) |
-| `adminPublicKey` | unset disables cache deletes, yank changes and token uploads (404), not uploads of verifying bundles; Ed25519 public key PEM; `TG_PROXY_ADMIN_PUBLIC_KEY` also works |
+| `adminPublicKey` | unset disables cache deletes, yank changes and token uploads (404), not uploads of verifying bundles; Ed25519 public key PEM; `TG_PROXY_ADMIN_PUBLIC_KEY` or `TG_PROXY_ADMIN_PUBLIC_KEY_FILE` (path to the PEM) also work, not both |
 | `requestsPerMinute` | 5; positive integer, per client IP |
 | `trustedProxies` | `[]`; exact IP addresses allowed to supply `CF-Connecting-IP` |
 
@@ -226,7 +226,7 @@ openssl genpkey -algorithm Ed25519 -out admin-private.pem
 openssl pkey -in admin-private.pem -pubout -out admin-public.pem
 ```
 
-Set `adminPublicKey` to the public PEM in the proxy config, or set `TG_PROXY_ADMIN_PUBLIC_KEY` to its PEM contents.
+Set `adminPublicKey` to the public PEM in the proxy config, or set `TG_PROXY_ADMIN_PUBLIC_KEY` to its PEM contents, or `TG_PROXY_ADMIN_PUBLIC_KEY_FILE` to the PEM file's path.
 Create a JWT with `./tg mod proxy token --key=admin-private.pem`; tokens expire after one hour by default.
 `--expires-in=<seconds>` can shorten the lifetime (1–3600 seconds). Tokens use issuer and audience
 `tinkerglass-mod-proxy`; default scope is `attestations:write`. Use `--scope=cache:delete` for deletion-only tokens,

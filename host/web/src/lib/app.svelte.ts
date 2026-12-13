@@ -663,8 +663,6 @@ class App {
     const allowUntrusted = this.allowUntrusted;
     if (new Set(localIds).size !== localIds.length || localIds.some((id) => !localModIds.includes(id)))
       throw new Error("local mods are only available from the local development server");
-    if (localIds.length && !allowUntrusted)
-      throw new Error("local mods require the Developer setting for untrusted mods");
     await this.ensureGoggles();
     const goggles = this.g, link = this.link, dev = this.dev;
     if (!goggles) throw new Error("goggles disconnected");

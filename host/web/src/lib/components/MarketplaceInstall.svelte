@@ -38,7 +38,10 @@
     catch (e) { snapshotError = e instanceof Error ? e.message : String(e); }
     finally { snapshotLoading = false; }
   }
-  onMount(() => { void loadInstalled(); });
+  onMount(() => {
+    void loadInstalled();
+    if (localMods.length) void app.loadBundle().catch(() => {});
+  });
   onDestroy(() => { void app.releaseMarketplace(); });
 
   function toggleMod(mod: KnownMod, isSelected: boolean) {

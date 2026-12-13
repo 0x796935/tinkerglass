@@ -117,7 +117,6 @@
   const available = $derived.by<ListedMod[]>(() => {
     const localMods = locals.filter(
       (mod) =>
-        app.allowUntrusted &&
         !!mod.manifest &&
         compatibleManifest(
           mod.manifest,

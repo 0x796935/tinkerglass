@@ -702,6 +702,7 @@ static int g_set_read;                  /* atomic: g_set_next holds a reading no
 static void settings_fetch(void) {
     if (__atomic_load_n(&g_set_read, __ATOMIC_ACQUIRE)) return;
     settings_read(TG_PATH_CONFIG "/" SETTINGS_FILE, &g_set_next);
+    if (!g_set_next.back_to_exit) quickkey_set_back_exit(0);
     screen_set_back_lease(g_set_next.back_to_exit);
     __atomic_store_n(&g_set_read, 1, __ATOMIC_RELEASE);
 }

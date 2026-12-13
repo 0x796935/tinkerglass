@@ -115,6 +115,7 @@ static int load(void) {
 static char g_lease_path[256], g_ack_path[256];
 static pthread_mutex_t g_lease_mu = PTHREAD_MUTEX_INITIALIZER;
 static int g_back_lease = 1;
+static int g_back_applied = -1;
 
 static int lease_write(int fd, int back) {
     char line[64];
@@ -132,9 +133,9 @@ static int lease_write(int fd, int back) {
 void screen_set_back_lease(int on) {
     on = on ? 1 : 0;
     pthread_mutex_lock(&g_lease_mu);
-    if (g_back_lease != on) {
-        g_back_lease = on;
-        if (S.lease >= 0) lease_write(S.lease, g_back_lease);
+    g_back_lease = on;
+    if (S.lease >= 0 && g_back_applied != g_back_lease) {
+        if (lease_write(S.lease, g_back_lease) == 0) g_back_applied = g_back_lease;
     }
     pthread_mutex_unlock(&g_lease_mu);
 }
@@ -158,7 +159,9 @@ static int lease_take(void) {
             if (access(g_ack_path, F_OK) == 0) {
                 pthread_mutex_lock(&g_lease_mu);
                 S.lease = fd;
-                if (g_back_lease != back) lease_write(S.lease, g_back_lease);
+                g_back_applied = back;
+                if (g_back_lease != g_back_applied && lease_write(S.lease, g_back_lease) == 0)
+                    g_back_applied = g_back_lease;
                 pthread_mutex_unlock(&g_lease_mu);
                 quickkey_start();
                 return 0;
@@ -173,6 +176,7 @@ static int lease_take(void) {
 
 static void lease_give(void) {
     pthread_mutex_lock(&g_lease_mu);
+    g_back_applied = -1;
     const int fd = S.lease;
     S.lease = -1;
     pthread_mutex_unlock(&g_lease_mu);

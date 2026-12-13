@@ -46,6 +46,7 @@
     installed = [],
     removed = [],
     onselectInstalled,
+    recommended = [],
   }: {
     onselect?: (mod: KnownMod, selected: boolean) => void;
     onversion?: (mod: KnownMod) => void;
@@ -61,6 +62,7 @@
     installed?: InstalledMod[];
     removed?: string[];
     onselectInstalled?: (id: string, selected: boolean) => void;
+    recommended?: string[];
   } = $props();
   let mods = $state<CatalogMod[]>([]);
   const firmwareVersion = $derived(app.fw?.version ?? "");
@@ -234,6 +236,22 @@
         continue;
       preselected.add(item.mod.id);
       untrack(() => onselect(item.mod, false));
+    }
+  });
+  // recommended: repository URLs; their mods start out selected (once, so unselecting one sticks)
+  const recommendedDone = new Set<string>();
+  $effect(() => {
+    if (!onselect || loading || error || !recommended.length) return;
+    for (const item of available) {
+      if (
+        item.kind !== "remote" ||
+        !recommended.includes(item.mod.source.url) ||
+        recommendedDone.has(modSelectionKey(item.mod))
+      )
+        continue;
+      recommendedDone.add(modSelectionKey(item.mod));
+      if (item.mod.yanked === undefined && !untrack(() => itemSelected(item)))
+        untrack(() => onselect(item.mod, false));
     }
   });
   function migration(

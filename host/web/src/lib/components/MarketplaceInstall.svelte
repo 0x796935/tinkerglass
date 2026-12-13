@@ -4,7 +4,7 @@
   import { fitsRamInstall } from "#core/plan.ts";
   import type { KnownMod } from "#core/mod/proxy.ts";
   import type { InstalledMods } from "#core/mod/installed.ts";
-  import { isLegacyMod, marketplaceSelection, modSelectionKey, modVariantKey } from "#web/mod-catalog.ts";
+  import { DEFAULT_MODS, isLegacyMod, marketplaceSelection, modSelectionKey, modVariantKey } from "#web/mod-catalog.ts";
   import AddRepository from "./AddRepository.svelte";
   import ModCatalog from "./ModCatalog.svelte";
   import ErrorNote from "./ErrorNote.svelte";
@@ -124,7 +124,7 @@
     {#if snapshotLoading}<p class="small muted" role="status">Loading installed mods…</p>
     {:else if snapshotError}<ErrorNote title="Could not read the installed mods" text={snapshotError} onretry={loadInstalled} />
     {:else}
-      <ModCatalog onselect={toggleMod} onversion={selectVersion} onkeep={keepVersion} {selectedVariants} disabled={busy || adding}
+      <ModCatalog recommended={app.status?.installed ? [] : DEFAULT_MODS} onselect={toggleMod} onversion={selectVersion} onkeep={keepVersion} {selectedVariants} disabled={busy || adding}
         {selected} {installed} {locals} {selectedLocal} onselectLocal={toggleLocal} removed={remove} onselectInstalled={(id, isSelected) => {
           remove = isSelected ? [...new Set([...remove, id])] : remove.filter((item) => item !== id);
           selectedMods = selectedMods.filter((item) => item.id !== id);

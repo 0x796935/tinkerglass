@@ -274,8 +274,12 @@ Paths are relative to the mod checkout. The build checks that each generated fil
 and options hash is current. Regenerate with `./tg dev proto-mod --dir=<mod checkout>`; it
 requires the same nanopb generator as `./tg dev proto`.
 
-End any temporary install before previewing or applying a persistent installation, so the
-preview includes the underlying persistent mod set.
+End any temporary install before previewing or applying a persistent installation with the
+CLI, so the preview includes the underlying persistent mod set (`./tg dev push --undo`, or a
+restart). In the app a persistent install made while a temporary one runs plans from the
+running set and lists "End the temporary install" as its first step in the review; the
+install then ends the try and installs the reviewed plan. The overview's "End try" does the
+first step alone.
 
 `./tg mod fetch <URL>` downloads and
 validates a repository's latest stable release without installing it, adding it to the same

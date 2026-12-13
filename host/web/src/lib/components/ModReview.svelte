@@ -3,11 +3,13 @@
   import { platformAction, reviewWarnings } from "#web/mod-review.ts";
   import Icon from "./Icon.svelte";
 
-  let { prepared, localIds = [], trustedIds = [], currentVersion = null, downgrade = false }: {
+  let { prepared, localIds = [], trustedIds = [], currentVersion = null, downgrade = false, endsTry = false }: {
     prepared: LocalPlan | MarketplacePlan; localIds?: string[]; trustedIds?: string[];
     /** tinkerglass' version on the goggles, null when it is not installed */
     currentVersion?: string | null;
     downgrade?: boolean;
+    /** a temporary install is running: a persistent install ends it first */
+    endsTry?: boolean;
   } = $props();
   const platform = $derived(platformAction(currentVersion, prepared.plan.version, downgrade));
   const platformLabels = { install: "Install", keep: "Keep", update: "Update", downgrade: "Downgrade" };
@@ -39,6 +41,19 @@
     </div>
   {/if}
   <ul class="changes" aria-label="Planned changes">
+    {#if endsTry}
+      <li class="change">
+        <div class="change-head">
+          <div class="title"><strong>Temporary install</strong><span class="small muted">first step</span></div>
+          <span class="pill warn">End</span>
+        </div>
+        <p class="small muted">
+          Installing persistently first ends the running temporary install: the stock UI returns,
+          then this plan is installed. If the install fails, the goggles keep what was on them
+          before the temporary install.
+        </p>
+      </li>
+    {/if}
     <li class="change">
       <div class="change-head">
         <div class="title"><strong>tinkerglass</strong><span class="small muted">platform</span></div>

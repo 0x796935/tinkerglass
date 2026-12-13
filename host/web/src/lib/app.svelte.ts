@@ -743,10 +743,12 @@ class App {
     return this.guard(opts.ram ? "Trying" : opts.downgrade ? "Downgrading" : update ? "Updating" : "Installing", () => this.withAdb(async () => {
       const fw = this.fw ?? firmwareInfo(null);
       if (fw.status !== "supported" && !this.fwAccepted && !(await this.askFirmware(fw, "install"))) return;
-      const snapshot = await readInstalledMods(this.dev!);
-      if (!opts.ram && snapshot?.ram)
-        throw new Error("end the temporary install before installing persistently; the underlying install must be previewed");
+      let snapshot = await readInstalledMods(this.dev!);
       const confirmed = opts.marketplace;
+      // a persistent install made from a reviewed plan ends the temporary install as its first step
+      const endsTry = !opts.ram && !!snapshot?.ram;
+      if (endsTry && !confirmed?.snapshot?.ram)
+        throw new Error("preview the plan first: installing persistently ends the temporary install");
       if (confirmed?.downgrade && (!this.devMode || !opts.downgrade))
         throw new Error("platform downgrades require Developer mode and an explicit downgrade confirmation");
       if (confirmed?.localBuild && (!opts.ram || !localModIds.length)) throw new Error("local previews are only valid for temporary installs");
@@ -762,6 +764,12 @@ class App {
         throw new Error("installed mods require an explicit marketplace preview; open Add or remove mods");
       }
       const bundle = confirmed?.prepared.bundle ?? await this.loadBundle();
+      if (endsTry) {
+        this.log("ending the temporary install");
+        const left = await tgd(this.dev!, "leave-ram");
+        if (!left.ok) throw new Error(left.error);
+        snapshot = await readInstalledMods(this.dev!);
+      }
       this.op = {
         kind: opts.ram ? "try" : opts.downgrade ? "downgrade" : update ? "update" : "install",
         title: opts.ram ? "Trying the mods" : opts.downgrade ? `Downgrading to ${bundle.meta.version}` : update ? `Updating to ${bundle.meta.version}` : "Installing tinkerglass",
@@ -850,6 +858,14 @@ class App {
 
   stop = () => this.guard("Stopping", () => this.withAdb(async (dev) => {
     const r = await tgd(dev, "stop");
+    if (!r.ok) throw new Error(r.error);
+    this.status = await new AdbGoggles(dev).status();
+  }));
+
+  /** End a temporary install now, as a restart would: the stock UI is back and the version on
+   *  /vendor (if any) is current again. */
+  endTry = () => this.guard("Ending the try", () => this.withAdb(async (dev) => {
+    const r = await tgd(dev, "leave-ram");
     if (!r.ok) throw new Error(r.error);
     this.status = await new AdbGoggles(dev).status();
   }));

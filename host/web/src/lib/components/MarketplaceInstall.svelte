@@ -340,15 +340,8 @@
         trustedIds={preview.trustedIds}
         currentVersion={preview.snapshot?.version ?? null}
         downgrade={!!preview.downgrade}
+        endsTry={!!preview.snapshot?.ram}
       />
-      <p class="small muted">
-        Installation uses the releases and ZIPs prepared for this preview.
-      </p>
-      <p class="small">
-        Boot start: {preview.bootStart
-          ? "keep armed on persistent install"
-          : "off"}; temporary installs never arm boot start.
-      </p>
       <div class="row">
         {#if !preview.localBuild}<button
             class:primary={!preview.downgrade}
@@ -357,10 +350,13 @@
             disabled={busy ||
               adding ||
               !!app.busy ||
-              !!app.legacy?.running ||
-              !!preview.snapshot?.ram}
+              !!app.legacy?.running}
           >
-            {preview.downgrade ? "Downgrade permanently" : "Install this plan"}
+            {preview.downgrade
+              ? "Downgrade permanently"
+              : preview.snapshot?.ram
+                ? "End try and install this plan"
+                : "Install this plan"}
           </button>{/if}
         <button
           onclick={() => apply(true)}
@@ -382,10 +378,6 @@
           Cancel
         </button>
       </div>
-      {#if preview.snapshot?.ram}<ErrorNote
-          title="Temporary install active"
-          text="End the temporary install and preview again before installing persistently."
-        />{/if}
       {#if !fitsRamInstall(preview.prepared.plan)}<ErrorNote
           title="Too large for a temporary install"
           text="This plan exceeds the RAM install size limit."

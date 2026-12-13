@@ -178,6 +178,7 @@ working there; nothing of tinkerglass is validated on them and boot start is off
 | Unified catalogue plans combining local checkouts, removals and remote releases | host-tested; temporary installs only when a checkout is selected; **not yet validated** on hardware |
 | Local mods upgraded to schema 3 | manifests and release/preview selection host-tested; **not yet validated** on hardware |
 | Local development temporary install with marketplace mods | **validated on hardware** with the former cache-based path; on-demand proxy downloads, explicitly selected releases and retained ZIP mods are host-tested but **not yet validated** on hardware |
+| Web app: persistent install from a temporary one (ends the try as the plan's first step, then installs the reviewed plan) | **not yet validated** on hardware |
 | Retaining panel-less local mods across temporary install plans | host-tested; **not yet validated** on hardware |
 | Local development temporary install replacing legacy mods | **validated on hardware**: previewed and twice applied all three local replacements, checked session health, undid the temporary install and restarted the original persistent installation |
 | Marketplace web panels | all five standalone panels browser-tested with mocked goggles; Screen Cast H.264 playback and PC Display streaming use synthetic video; panel bridge, browser preferences, restart confirmation and packaging host-tested; **not yet validated** on hardware as a complete marketplace install |

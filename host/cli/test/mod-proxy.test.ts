@@ -189,6 +189,8 @@ test("proxy admin commands use scoped JWTs and send matching requests", async ()
     await invoke("mod proxy drop repo", { url: `${origin}//evil/`, repo: "owner/repo", token: deleteToken });
     assert.equal(new URL(destinations[0]).origin, origin);
     assert.equal(new URL(destinations[0]).pathname, "//evil/repos/github.com/owner/repo");
+    await invoke("mod proxy drop repo", { repo: "owner/repo", token: deleteToken });
+    assert.equal(destinations[1], "https://api.tinkerglass.org/repos/github.com/owner/repo");
   } finally {
     globalThis.fetch = originalFetch;
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

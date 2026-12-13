@@ -4,6 +4,7 @@ import {
   type AdminTokenScope,
 } from "../../proxy/src/admin-auth.ts";
 import { GITHUB_HOST } from "../../proxy/src/forge.ts";
+import proxyContract from "../../../contract/mod-proxy.json" with { type: "json" };
 import { MOD, register, type Args, type Command, type Out } from "./registry.ts";
 
 const KEY_TTL_SECONDS = 60;
@@ -133,7 +134,7 @@ function registerAdmin(name: string, command: AdminCommand) {
         if (value === true || (value === "" && key !== "reason"))
           throw new Error(`--${key} needs a value`);
       }
-      const url = proxyUrl(required(a, "url"), command.path(a));
+      const url = proxyUrl(a.flags.has("url") ? required(a, "url") : proxyContract.public_url, command.path(a));
       const token = authorization(a, command.scope);
       return requestProxy(url, command.method, token, command.body?.(a), out);
     },
@@ -143,7 +144,7 @@ function registerAdmin(name: string, command: AdminCommand) {
 const authFlags = ["url", "key", "token"];
 const repoFlags = [...authFlags, "repo"];
 const variantFlags = [...repoFlags, "tag", "mod", "sha256"];
-const authUsage = "[--key=<private-key.pem>|--token=<JWT>] --url=<proxy-url>";
+const authUsage = "[--key=<private-key.pem>|--token=<JWT>] [--url=<proxy-url>]";
 
 registerAdmin(`${MOD}proxy yank add`, {
   summary: "yank a cached variant with an optional reason",

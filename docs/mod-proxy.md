@@ -264,7 +264,7 @@ Set `SHA256` to the lowercase 64-character artifact digest before running comman
   --repo=owner/repo --tag=v1.2.3 --mod=example --sha256="$SHA256"
 ```
 
-`--url` is the proxy base URL, including any deployment prefix. Key-based commands create an in-memory JWT with only
+`--url` is the proxy base URL, including any deployment prefix; it defaults to the public proxy (`public_url` in `contract/mod-proxy.json`). Key-based commands create an in-memory JWT with only
 the operation's required scope and a 60-second lifetime. Attestation removal clears all bundles and lookup status for
 the digest; cache drops cascade to descendants.
 

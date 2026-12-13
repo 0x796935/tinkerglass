@@ -258,15 +258,14 @@ static int search(void)
     return 0;
 }
 
-/* Launch the DVR recovery prompt manually from the quick bar */
-static int open_dvr(void)
+/* Prepare the DVR recovery launch request while quickbar is open; publish after tg_ui_close()
+ * so dvr_prompt does not contend for popup.lock. */
+static int prepare_dvr(char *path, size_t n)
 {
-    char prefix[TGC_PATH_MAX], path[TG_REQUEST_PATH];
+    char prefix[TGC_PATH_MAX];
     static const char req[] = DVR_ENTRY " --manual\n";
     tgc_join(prefix, sizeof prefix, TG_PATH_RUN, TG_FILE_LAUNCH);
-    if (tg_request_put(prefix, "quickbar", req, sizeof req - 1, path, sizeof path) != 0) return -1;
-    tgc_log('I', "analog", "quickbar: dvr recovery");
-    return 0;
+    return tg_request_prepare(prefix, "quickbar", req, sizeof req - 1, path, n);
 }
 
 /* ---- drawing ------------------------------------------------------------------ */
@@ -381,6 +380,7 @@ int main(void)
     int focus = T_BAND;
     int64_t last_key = tgc_mono_ms(), search_armed = 0;
     const char *search_note = NULL, *apply_note = NULL;
+    char dvr_req[TG_REQUEST_PATH] = "";
     draw(ui, &s, has_dvr, focus, search_note, apply_note);
 
     for (;;) {
@@ -412,8 +412,8 @@ int main(void)
                 if (r == 0) close_after = 1;
                 else { search_note = r == -2 ? "Armed" : "Failed"; search_armed = 0; }
             } else if (focus == T_DVR) {
-                if (open_dvr() == 0) close_after = 1;
-                else apply_note = "Failed";
+                if (prepare_dvr(dvr_req, sizeof dvr_req) == 0) close_after = 1;
+                else { dvr_req[0] = 0; apply_note = "Failed"; }
             } else if (s.band != s.tuned_band || s.channel != s.tuned_channel) {
                 const int r = tune(&s);
                 if (r == 0) { s.tuned_band = s.band; s.tuned_channel = s.channel; }
@@ -427,5 +427,9 @@ int main(void)
         draw(ui, &s, has_dvr, focus, search_note, apply_note);
     }
     tg_ui_close(ui);
+    if (dvr_req[0]) {
+        if (tg_request_publish(dvr_req) == 0) tgc_log('I', "analog", "quickbar: dvr recovery");
+        else tgc_log('W', "analog", "quickbar: dvr recovery launch failed");
+    }
     return 0;
 }

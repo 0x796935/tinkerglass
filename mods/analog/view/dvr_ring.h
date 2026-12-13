@@ -37,6 +37,9 @@ int dvr_ring_push(dvr_ring_t *r, const field_t *f, int has_video, uint64_t t_us)
  * at least `suggest_after_us`. Resets automatically when valid video returns. */
 int dvr_ring_should_suggest(dvr_ring_t *r, uint64_t t_us, uint64_t min_video_us, uint64_t suggest_after_us);
 
+/* Clears the suggested latch (e.g. when launching the prompt was deferred because buttons were taken). */
+void dvr_ring_clear_suggested(dvr_ring_t *r);
+
 /* Locks/unlocks the ring against overwrites while replay is active. */
 void dvr_ring_set_locked(dvr_ring_t *r, int locked);
 

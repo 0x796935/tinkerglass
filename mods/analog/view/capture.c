@@ -3,17 +3,24 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #define CAPTURE_WRITE_CHUNK (512u * 1024u)
 #define CAPTURE_RING_MIN    (256u * 1024u)
+#ifndef CAPTURE_DRAIN_TIMEOUT_MS
+#define CAPTURE_DRAIN_TIMEOUT_MS 1000
+#endif
 
 struct capture {
     int fd;
     int close_fd;
+    int orig_flags;
+    int restore_flags;
     uint8_t *buf;
     size_t cap;
     size_t wr;                  /* monotonic byte offset written by producer */
@@ -27,17 +34,38 @@ struct capture {
     pthread_t th;
 };
 
-static int write_all(int fd, const uint8_t *p, size_t n)
+static int64_t cap_mono_ms(void)
 {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static int write_all(capture_t *c, const uint8_t *p, size_t n)
+{
+    int64_t deadline_ms = 0;
     while (n > 0) {
-        const ssize_t w = write(fd, p, n);
-        if (w < 0) {
-            if (errno == EINTR) continue;
-            return -1;
+        const ssize_t w = write(c->fd, p, n);
+        if (w > 0) {
+            p += (size_t)w;
+            n -= (size_t)w;
+            continue;
         }
         if (w == 0) return -1;
-        p += (size_t)w;
-        n -= (size_t)w;
+        if (errno == EINTR) continue;
+        if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            if (__atomic_load_n(&c->quit, __ATOMIC_ACQUIRE)) {
+                const int64_t now = cap_mono_ms();
+                if (!deadline_ms) deadline_ms = now + CAPTURE_DRAIN_TIMEOUT_MS;
+                else if (now >= deadline_ms) return -1;
+            }
+            struct pollfd pfd = { .fd = c->fd, .events = POLLOUT, .revents = 0 };
+            const int pr = poll(&pfd, 1, 50);
+            if (pr < 0 && errno != EINTR) return -1;
+            if (pr > 0 && (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) return -1;
+            continue;
+        }
+        return -1;
     }
     return 0;
 }
@@ -60,7 +88,7 @@ static void *writer_thread(void *arg)
         pthread_mutex_unlock(&c->mu);
 
         int err = 0;
-        if (!failed && chunk > 0) err = write_all(c->fd, c->buf + off, chunk) < 0;
+        if (!failed && chunk > 0) err = write_all(c, c->buf + off, chunk) < 0;
 
         pthread_mutex_lock(&c->mu);
         c->rd += chunk;
@@ -112,9 +140,15 @@ capture_t *capture_open(const char *path, size_t ring_bytes)
     c->fd = fd;
     c->close_fd = close_fd;
     c->cap = ring_bytes;
+    const int fl = fcntl(fd, F_GETFL, 0);
+    if (fl >= 0 && !(fl & O_NONBLOCK) && fcntl(fd, F_SETFL, fl | O_NONBLOCK) == 0) {
+        c->orig_flags = fl;
+        c->restore_flags = !close_fd;
+    }
     pthread_mutex_init(&c->mu, NULL);
     pthread_cond_init(&c->cv, NULL);
     if (pthread_create(&c->th, NULL, writer_thread, c) != 0) {
+        if (c->restore_flags) fcntl(fd, F_SETFL, c->orig_flags);
         pthread_cond_destroy(&c->cv);
         pthread_mutex_destroy(&c->mu);
         free(c->buf);
@@ -172,13 +206,14 @@ int capture_close(capture_t *c, capture_stats_t *final_stats)
 {
     if (!c) return 0;
     pthread_mutex_lock(&c->mu);
-    c->quit = 1;
+    __atomic_store_n(&c->quit, 1, __ATOMIC_RELEASE);
     pthread_cond_broadcast(&c->cv);
     pthread_mutex_unlock(&c->mu);
 
     pthread_join(c->th, NULL);
     if (final_stats) *final_stats = c->st;
     const int failed = c->failed;
+    if (c->restore_flags && c->fd >= 0) fcntl(c->fd, F_SETFL, c->orig_flags);
     if (c->close_fd && c->fd >= 0) close(c->fd);
     pthread_cond_destroy(&c->cv);
     pthread_mutex_destroy(&c->mu);

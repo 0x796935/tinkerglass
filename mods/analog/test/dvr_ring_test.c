@@ -69,6 +69,11 @@ int main(void)
     CHECK(dvr_ring_unpack(r, 0, &out) == 0);
     CHECK(out.y[10][10] != 250);
 
+    /* ---- clear_suggested allows retry while signal remains lost ---- */
+    dvr_ring_clear_suggested(r);
+    CHECK(dvr_ring_should_suggest(r, t, 2000000u, 2000000u) == 1);
+    CHECK(dvr_ring_should_suggest(r, t, 2000000u, 2000000u) == 0);
+
     /* ---- Lock during replay prevents overwrites even if video returns ---- */
     dvr_ring_set_locked(r, 1);
     make_field(&f, 240, 0, 42, 128, 128);
@@ -79,6 +84,35 @@ int main(void)
     CHECK(dvr_ring_is_frozen(r) == 0);
 
     dvr_ring_destroy(r);
+
+    /* ---- PAL 50 Hz (20 ms fields) at 15 fps maintains 15 fps (phase-preserving deadline) ---- */
+    dvr_ring_t *pal = dvr_ring_create(10, 15, 1500000u);
+    CHECK(pal != NULL);
+    make_field(&f, 288, 0, 100, 128, 128);
+    uint64_t pt = 1000000u;
+    size_t pal_pushed = 0;
+    for (int i = 0; i < 250; i++) { /* 5.0 s at 50 Hz */
+        pal_pushed += (size_t)dvr_ring_push(pal, &f, 1, pt);
+        pt += 20000u;
+    }
+    CHECK(pal_pushed == 75u);
+    CHECK(dvr_ring_available_secs(pal) == 5);
+    dvr_ring_destroy(pal);
+
+    /* ---- NTSC 59.94 Hz (16.683 ms fields) at 15 fps maintains 15 fps ---- */
+    dvr_ring_t *ntsc = dvr_ring_create(10, 15, 1500000u);
+    CHECK(ntsc != NULL);
+    make_field(&f, 240, 0, 100, 128, 128);
+    uint64_t nt = 1000000u;
+    size_t ntsc_pushed = 0;
+    for (int i = 0; i < 300; i++) { /* ~5.0 s at 59.94 Hz */
+        ntsc_pushed += (size_t)dvr_ring_push(ntsc, &f, 1, nt);
+        nt += 16683u;
+    }
+    CHECK(ntsc_pushed == 75u);
+    CHECK(dvr_ring_available_secs(ntsc) == 5);
+    dvr_ring_destroy(ntsc);
+
     if (fails) return 1;
     puts("dvr_ring: ok");
     return 0;

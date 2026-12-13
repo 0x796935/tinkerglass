@@ -24,6 +24,7 @@
 #include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
+#include "../files_lock.h"
 #include "antenna.h"
 #include "capture.h"
 #include "dvr_ring.h"
@@ -188,12 +189,20 @@ static struct {
     int avail_secs;
     int replaying;              /* atomic mirror of replay_secs > 0 */
     int has_video;              /* atomic: updated by status() */
-    size_t r_start, r_count, r_pos;
+    size_t r_start, r_count, r_pos, r_shown;
     uint64_t r_next_us;
+    uint64_t suggest_retry_us;
     char cmd_path[300];
 } DVR = { .mu = PTHREAD_MUTEX_INITIALIZER };
 
-static void dvr_launch_cb(void) { quickkey_launch_dvr(); }
+static void dvr_launch_cb(void) {
+    if (!quickkey_launch_dvr()) {
+        pthread_mutex_lock(&DVR.mu);
+        if (DVR.ring) dvr_ring_clear_suggested(DVR.ring);
+        DVR.suggest_retry_us = now_us() + 500000u;
+        pthread_mutex_unlock(&DVR.mu);
+    }
+}
 
 static void dvr_configure(int secs, int suggest) {
     dvr_ring_t *next = NULL, *old = NULL;
@@ -220,54 +229,68 @@ static void dvr_configure(int secs, int suggest) {
 
 static void dvr_poll_cmd(void) {
     if (!DVR.cmd_path[0]) return;
+    struct stat st;
+    if (stat(DVR.cmd_path, &st) != 0) return;
+    const int lock = files_lock(DVR.cmd_path);
+    if (lock < 0) return;
     FILE *f = fopen(DVR.cmd_path, "r");
-    if (!f) return;
-    char buf[64] = "";
-    const size_t n = fread(buf, 1, sizeof buf - 1, f);
-    fclose(f);
+    char buf[4096] = "";
+    size_t n = 0;
+    if (f) {
+        n = fread(buf, 1, sizeof buf - 1, f);
+        fclose(f);
+    }
     unlink(DVR.cmd_path);
+    close(lock);
     buf[n] = 0;
+    if (n == 0) return;
 
     int wake = 0;
     pthread_mutex_lock(&DVR.mu);
-    if (!strncmp(buf, "replay ", 7)) {
-        const int want = atoi(buf + 7);
-        size_t start = 0, count = 0;
-        if (DVR.ring && want > 0 && dvr_ring_window(DVR.ring, want, &start, &count)) {
-            dvr_ring_set_locked(DVR.ring, 1);
-            DVR.replay_secs = want;
-            DVR.paused = 0;
-            DVR.r_start = start;
-            DVR.r_count = count;
-            DVR.r_pos = 0;
-            DVR.r_next_us = 0;
-            __atomic_store_n(&DVR.replaying, 1, __ATOMIC_RELEASE);
-            wake = 1;
-        }
-    } else if (!strncmp(buf, "step ", 5)) {
-        if (DVR.replay_secs > 0 && DVR.r_count > 0) {
-            const long delta = strtol(buf + 5, NULL, 10);
-            long pos = (long)DVR.r_pos + delta;
-            if (pos < 0) pos = 0;
-            if ((size_t)pos >= DVR.r_count) pos = (long)(DVR.r_count - 1);
-            DVR.r_pos = (size_t)pos;
-            if (delta == 1 || delta == -1) DVR.paused = 1;
-            DVR.r_next_us = 0;
-            wake = 1;
-        }
-    } else if (!strncmp(buf, "pause", 5)) {
-        if (DVR.replay_secs > 0) {
-            DVR.paused = !DVR.paused;
-            DVR.r_next_us = 0;
-            wake = 1;
-        }
-    } else if (!strncmp(buf, "stop", 4)) {
-        if (DVR.replay_secs > 0) {
-            DVR.replay_secs = 0;
-            DVR.paused = 0;
-            if (DVR.ring) dvr_ring_set_locked(DVR.ring, 0);
-            __atomic_store_n(&DVR.replaying, 0, __ATOMIC_RELEASE);
-            wake = 1;
+    for (char *save = NULL, *line = strtok_r(buf, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
+        if (!strncmp(line, "replay ", 7)) {
+            const int want = atoi(line + 7);
+            size_t start = 0, count = 0;
+            if (DVR.ring && want > 0 && dvr_ring_window(DVR.ring, want, &start, &count)) {
+                dvr_ring_set_locked(DVR.ring, 1);
+                DVR.replay_secs = want;
+                DVR.paused = 0;
+                DVR.r_start = start;
+                DVR.r_count = count;
+                DVR.r_pos = 0;
+                DVR.r_shown = 0;
+                DVR.r_next_us = 0;
+                __atomic_store_n(&DVR.replaying, 1, __ATOMIC_RELEASE);
+                wake = 1;
+            }
+        } else if (!strncmp(line, "step ", 5)) {
+            if (DVR.replay_secs > 0 && DVR.r_count > 0) {
+                const long delta = strtol(line + 5, NULL, 10);
+                long pos = (long)DVR.r_shown + delta;
+                if (pos < 0) pos = 0;
+                if ((size_t)pos >= DVR.r_count) pos = (long)(DVR.r_count - 1);
+                DVR.r_shown = (size_t)pos;
+                DVR.r_pos = (size_t)pos;
+                if (delta == 1 || delta == -1) DVR.paused = 1;
+                DVR.r_next_us = 0;
+                wake = 1;
+            }
+        } else if (!strncmp(line, "pause", 5)) {
+            if (DVR.replay_secs > 0) {
+                DVR.paused = !DVR.paused;
+                if (DVR.paused) DVR.r_pos = DVR.r_shown;
+                else if (DVR.r_count > 0) DVR.r_pos = (DVR.r_shown + 1) % DVR.r_count;
+                DVR.r_next_us = 0;
+                wake = 1;
+            }
+        } else if (!strncmp(line, "stop", 4)) {
+            if (DVR.replay_secs > 0) {
+                DVR.replay_secs = 0;
+                DVR.paused = 0;
+                if (DVR.ring) dvr_ring_set_locked(DVR.ring, 0);
+                __atomic_store_n(&DVR.replaying, 0, __ATOMIC_RELEASE);
+                wake = 1;
+            }
         }
     }
     pthread_mutex_unlock(&DVR.mu);
@@ -287,7 +310,7 @@ static void dvr_record_field(const field_t *f) {
     if (DVR.ring && !DVR.replay_secs) {
         dvr_ring_push(DVR.ring, f, has_video, t);
         DVR.avail_secs = dvr_ring_available_secs(DVR.ring);
-        if (DVR.suggest_on && dvr_ring_should_suggest(DVR.ring, t,
+        if (DVR.suggest_on && t >= DVR.suggest_retry_us && dvr_ring_should_suggest(DVR.ring, t,
                 (uint64_t)TG_DVR_MIN_VIDEO_MS * 1000u, (uint64_t)TG_DVR_SUGGEST_AFTER_LOSS_MS * 1000u))
             launch = 1;
     }
@@ -298,13 +321,20 @@ static void dvr_record_field(const field_t *f) {
 static void dvr_render_step(scaler_t *s) {
     static field_t rf;
     const uint64_t t = now_us();
+    const uint64_t step_us = 1000000u / TG_DVR_FPS;
     int have = 0;
     pthread_mutex_lock(&DVR.mu);
     if (DVR.ring && DVR.replay_secs > 0 && DVR.r_count > 0 && (DVR.r_next_us == 0 || t >= DVR.r_next_us)) {
-        if (dvr_ring_unpack(DVR.ring, DVR.r_start + DVR.r_pos, &rf) == 0) {
+        const size_t idx = DVR.r_pos;
+        if (dvr_ring_unpack(DVR.ring, DVR.r_start + idx, &rf) == 0) {
             have = 1;
-            if (!DVR.paused) DVR.r_pos = (DVR.r_pos + 1) % DVR.r_count;
-            DVR.r_next_us = t + (1000000u / TG_DVR_FPS);
+            DVR.r_shown = idx;
+            if (!DVR.paused) DVR.r_pos = (idx + 1) % DVR.r_count;
+            if (DVR.r_next_us == 0) DVR.r_next_us = t + step_us;
+            else {
+                DVR.r_next_us += step_us;
+                if (DVR.r_next_us + step_us <= t) DVR.r_next_us = t + step_us;
+            }
         }
     }
     pthread_mutex_unlock(&DVR.mu);
@@ -828,7 +858,7 @@ static void status(int mhz) {
     __atomic_store_n(&DVR.has_video, linked && video, __ATOMIC_RELAXED);
     pthread_mutex_lock(&DVR.mu);
     const int dvr_cap = DVR.cap_secs, dvr_secs = DVR.avail_secs, dvr_rep = DVR.replay_secs, dvr_pau = DVR.paused;
-    const size_t dvr_pos = DVR.r_pos, dvr_len = DVR.r_count;
+    const size_t dvr_pos = DVR.r_shown, dvr_len = DVR.r_count;
     pthread_mutex_unlock(&DVR.mu);
     snprintf(t, sizeof t, "state=viewing\nlink=%d\nvideo=%d\nnoise=%u\nsync=%u\nsignal_db=%d\nchannel=%s\nfreq_mhz=%d\nstandard=%s\n"
              "dvr_cap=%d\ndvr_secs=%d\ndvr_replay=%d\ndvr_paused=%d\ndvr_pos=%zu\ndvr_len=%zu\n",
@@ -1046,6 +1076,10 @@ int main(int argc, char **argv) {
 
     int rc = 1, scaling = 0, cleaning = 0, pacing = 0;
     pthread_t th, cl, pa;
+    if (cap_file && !strcmp(cap_file, "-")) {
+        fprintf(stderr, "analog_view: -c - is not supported; use `analog_view capture -f MHz -o -` for stdout capture\n");
+        return 2;
+    }
     if (file && !(g_file = fopen(file, "rb"))) { perror(file); return 1; }
     if (cap_file && !file && !(g_capture = capture_open(cap_file, 0))) { perror(cap_file); return 1; }
     if (!file && radio_open() < 0) goto out;
@@ -1159,10 +1193,12 @@ out:
     dvr_configure(0, 0);
     if (g_capture) {
         capture_stats_t cs = { 0 };
-        capture_close(g_capture, &cs);
+        const int cap_err = capture_close(g_capture, &cs) < 0;
         g_capture = NULL;
-        fprintf(stderr, "capture: %.1f MB, %llu frames, %llu dropped\n",
-                cs.bytes / (1024.0 * 1024.0), (unsigned long long)cs.frames, (unsigned long long)cs.dropped_frames);
+        if (cap_err && rc == 0) rc = 1;
+        fprintf(stderr, "capture: %.1f MB, %llu frames, %llu dropped%s\n",
+                cs.bytes / (1024.0 * 1024.0), (unsigned long long)cs.frames, (unsigned long long)cs.dropped_frames,
+                cap_err ? " (write error)" : "");
     }
     fflush(NULL);
     _exit(rc);                  /* not through the destructors of DJI's libraries */

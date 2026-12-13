@@ -23,6 +23,7 @@
 
 #include "tg_ui.h"
 #include "tg_analog_contract.h"
+#include "files_lock.h"
 #include "tgc.h"
 
 #define POLL_MS 100
@@ -62,6 +63,7 @@ static const int WIN_SECS[3] = { 5, 10, 15 };
 
 typedef struct {
     int has_status;
+    int link;
     int video;
     int dvr_cap;
     int dvr_secs;
@@ -71,7 +73,7 @@ typedef struct {
     int dvr_len;
 } state_t;
 
-static char g_dir[TGC_PATH_MAX], g_status[TGC_PATH_MAX], g_cmd[TGC_PATH_MAX], g_mod_conf[TGC_PATH_MAX];
+static char g_dir[TGC_PATH_MAX], g_status[TGC_PATH_MAX], g_cmd[TGC_PATH_MAX];
 
 static const char *kv_find(const char *text, const char *key)
 {
@@ -99,6 +101,7 @@ static void load_status(state_t *s)
         memset(s, 0, sizeof *s);
         return;
     }
+    s->link = kv_int(t, "link", 0);
     s->video = kv_int(t, "video", 0);
     s->dvr_cap = kv_int(t, "dvr_cap", 0);
     s->dvr_secs = kv_int(t, "dvr_secs", 0);
@@ -110,46 +113,22 @@ static void load_status(state_t *s)
 
 static void send_cmd(const char *line)
 {
-    tgc_write_atomic(g_cmd, line, strlen(line), 0644);
+    cmd_append(g_cmd, line);
 }
 
-/* Updates dvr_recovery=<val> in config/analog.conf while preserving all other settings. */
+/* Updates dvr_recovery=<val> in config/analog.conf atomically under config/.lock. */
 static int save_dvr_recovery(int secs)
 {
-    char cur[8192] = "", out[8192 + 64];
-    const long n = tgc_read(g_mod_conf, cur, sizeof cur);
-    if (n < 0) cur[0] = 0;
-    size_t o = 0;
-    int done = 0;
     char val[16];
     if (secs > 0) snprintf(val, sizeof val, "%d s", secs);
     else snprintf(val, sizeof val, "Off");
-
-    for (const char *p = cur; p && *p;) {
-        const char *eol = strchr(p, '\n');
-        const size_t len = eol ? (size_t)(eol - p) : strlen(p);
-        int k;
-        if (!done && len > 13 && !memcmp(p, "dvr_recovery=", 13)) {
-            k = snprintf(out + o, sizeof out - o, "dvr_recovery=%s\n", val);
-            done = 1;
-        } else {
-            k = snprintf(out + o, sizeof out - o, "%.*s\n", (int)len, p);
-        }
-        if (k < 0 || (size_t)k >= sizeof out - o) return -1;
-        o += (size_t)k;
-        p = eol ? eol + 1 : NULL;
-    }
-    if (!done) {
-        const int k = snprintf(out + o, sizeof out - o, "dvr_recovery=%s\n", val);
-        if (k < 0 || (size_t)k >= sizeof out - o) return -1;
-        o += (size_t)k;
-    }
-    return tgc_write_atomic(g_mod_conf, out, o, 0644);
+    const char *key = "dvr_recovery", *value = val;
+    return tgc_cfg_set("analog", 1, &key, &value, NULL, NULL, 0);
 }
 
 /* ---- Mode 1: Explanatory card when DVR recovery is Off or empty -------------- */
 
-static void draw_off_card(tg_ui *ui, int focus, int cap_secs)
+static void draw_off_card(tg_ui *ui, int focus, int cap_secs, const char *err)
 {
     uint32_t *px = tg_ui_pixels(ui);
     for (int y = CARD_Y; y < CARD_Y + CARD_H; y++)
@@ -166,6 +145,7 @@ static void draw_off_card(tg_ui *ui, int focus, int cap_secs)
                    "It continuously buffers only the last 5, 10 or 15 seconds in RAM and", C_CAPTION);
         tg_ui_text(ui, TG_FONT_BODY, x0, CARD_Y + 186,
                    "freezes on signal loss so static never overwrites your crash footage.", C_CAPTION);
+        if (err) tg_ui_text(ui, TG_FONT_SMALL, x0, CARD_Y + 228, err, C_PENDING);
 
         const int bw = 250, bh = 112, bgap = 22;
         const int bx0 = CARD_X + (CARD_W - (4 * bw + 3 * bgap)) / 2;
@@ -207,7 +187,8 @@ static int run_off_card(int cap_secs)
     if (!ui) return 1;
     tg_ui_key_sounds(ui);
     int focus = cap_secs <= 0 ? 1 : 0; /* default highlight 10 s when Off */
-    draw_off_card(ui, focus, cap_secs);
+    const char *err = NULL;
+    draw_off_card(ui, focus, cap_secs, err);
     for (;;) {
         const int k = tg_ui_key(ui, POLL_MS);
         if (k == TG_UI_EXIT || k == TG_UI_BACK) break;
@@ -215,13 +196,20 @@ static int run_off_card(int cap_secs)
             if (k == TG_UI_OK) break;
             continue;
         }
+        if (k != TG_UI_NONE) err = NULL;
         if (k == TG_UI_LEFT && focus > 0) focus--;
         else if (k == TG_UI_RIGHT && focus < 3) focus++;
         else if (k == TG_UI_OK) {
-            if (focus < 3) save_dvr_recovery(WIN_SECS[focus]);
-            break;
+            if (focus < 3) {
+                if (save_dvr_recovery(WIN_SECS[focus]) != 0)
+                    err = "Could not save setting. Retry or choose Off.";
+                else
+                    break;
+            } else {
+                break;
+            }
         }
-        if (k != TG_UI_NONE) draw_off_card(ui, focus, cap_secs);
+        if (k != TG_UI_NONE) draw_off_card(ui, focus, cap_secs, err);
     }
     tg_ui_close(ui);
     return 0;
@@ -306,7 +294,7 @@ static void draw_scrub(tg_ui *ui, int active_secs, int paused, int pos, int len)
     tg_ui_rect(ui, kx < x0 ? x0 : kx > x1 - 20 ? x1 - 20 : kx, ty - 7, 20, th + 14, 10, C_FOCUS);
 
     /* Bottom: direct 5-way joystick legend (ASCII only — .tgf atlas has no ± glyph) */
-    const char *hint = "LEFT / RIGHT  -1/+1 frame     UP / DOWN  -1/+1 s     OK  Play / Pause     BACK  Live";
+    const char *hint = "LEFT / RIGHT  -1/+1 frame     UP / DOWN  +1/-1 s     OK  Play / Pause     BACK  Live";
     const int hw = tg_ui_text_width(ui, TG_FONT_SMALL, hint);
     tg_ui_text(ui, TG_FONT_SMALL, BAR_X + (BAR_W - hw) / 2, BAR_Y + BAR_H - 38, hint, C_CAPTION);
     tg_ui_present(ui);
@@ -325,7 +313,6 @@ int main(int argc, char **argv)
     tgc_path(g_dir, sizeof g_dir, TG_PATH_ANALOG_DIR);
     tgc_join(g_status, sizeof g_status, g_dir, "analog.status");
     tgc_join(g_cmd, sizeof g_cmd, g_dir, TG_DVR_CMD_FILE);
-    tgc_path(g_mod_conf, sizeof g_mod_conf, TG_PATH_CONFIG "/analog.conf");
 
     state_t s = { 0 };
     load_status(&s);
@@ -364,7 +351,7 @@ int main(int argc, char **argv)
                     const int w = WIN_SECS[focus];
                     if (s.dvr_cap >= w && s.dvr_secs > 0) {
                         char line[32];
-                        snprintf(line, sizeof line, "replay %d\n", w);
+                        snprintf(line, sizeof line, "replay %d", w);
                         send_cmd(line);
                         replaying = 1;
                         active_secs = w;
@@ -384,12 +371,12 @@ int main(int argc, char **argv)
             else if (k == TG_UI_UP) delta = TG_DVR_FPS;
             else if (k == TG_UI_DOWN) delta = -TG_DVR_FPS;
             else if (k == TG_UI_OK) {
-                send_cmd("pause\n");
+                send_cmd("pause");
                 paused = !paused;
             }
             if (delta != 0) {
                 char line[32];
-                snprintf(line, sizeof line, "step %d\n", delta);
+                snprintf(line, sizeof line, "step %d", delta);
                 send_cmd(line);
                 if (delta == 1 || delta == -1) paused = 1;
                 pos += delta;
@@ -401,7 +388,7 @@ int main(int argc, char **argv)
 
         load_status(&s);
         if (!s.has_status) break;
-        if (!replaying && !manual && s.video) break;
+        if (!replaying && !manual && s.link && s.video) break;
         if (!replaying && now - last_key > TG_DVR_PROMPT_IDLE_MS) break;
         if (replaying) {
             if (s.dvr_replay > 0 && s.dvr_len > 0 && k == TG_UI_NONE) {
@@ -415,7 +402,7 @@ int main(int argc, char **argv)
         }
     }
 
-    if (replaying) send_cmd("stop\n");
+    if (replaying) send_cmd("stop");
     tg_ui_close(ui);
     return 0;
 }

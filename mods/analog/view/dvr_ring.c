@@ -13,7 +13,7 @@ struct dvr_ring {
     int fps;
     uint64_t step_us;
     uint64_t hold_after_loss_us;
-    uint64_t last_push_us;
+    uint64_t next_push_us;
     uint64_t last_t_us;
     uint64_t good_us;
     uint64_t loss_start_us;
@@ -67,7 +67,7 @@ int dvr_ring_push(dvr_ring_t *r, const field_t *f, int has_video, uint64_t t_us)
     }
 
     if (r->locked || r->frozen) return 0;
-    if (r->last_push_us && t_us < r->last_push_us + r->step_us) return 0;
+    if (r->next_push_us && t_us < r->next_push_us) return 0;
 
     const int h = f->h == 288 ? 288 : 240;
     dvr_frame_t *dst = &r->frames[r->wr % r->cap];
@@ -86,7 +86,11 @@ int dvr_ring_push(dvr_ring_t *r, const field_t *f, int has_video, uint64_t t_us)
 
     r->wr++;
     if (r->count < r->cap) r->count++;
-    r->last_push_us = t_us;
+    if (!r->next_push_us) r->next_push_us = t_us + r->step_us;
+    else {
+        r->next_push_us += r->step_us;
+        if (r->next_push_us + r->step_us <= t_us) r->next_push_us = t_us + r->step_us;
+    }
     return 1;
 }
 
@@ -98,6 +102,11 @@ int dvr_ring_should_suggest(dvr_ring_t *r, uint64_t t_us, uint64_t min_video_us,
     if (r->count < (size_t)r->fps) return 0;
     r->suggested = 1;
     return 1;
+}
+
+void dvr_ring_clear_suggested(dvr_ring_t *r)
+{
+    if (r) r->suggested = 0;
 }
 
 void dvr_ring_set_locked(dvr_ring_t *r, int locked)

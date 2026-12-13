@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#define CAPTURE_DRAIN_TIMEOUT_MS 150
 #include "../view/capture.c"
 #include <stdio.h>
 #include <stdlib.h>
@@ -109,6 +110,26 @@ int main(void)
     CHECK(cs.frames + cs.dropped_frames == 64u);
     CHECK(capture_close(cap, NULL) == 0);
     unlink(path2);
+
+    /* ---- stalled pipe: capture_close() aborts after bounded drain timeout instead of hanging ---- */
+    int pfd[2];
+    CHECK(pipe(pfd) == 0);
+    const int saved_stdout = dup(STDOUT_FILENO);
+    CHECK(saved_stdout >= 0 && dup2(pfd[1], STDOUT_FILENO) >= 0);
+    close(pfd[1]);
+    cap = capture_open("-", CAPTURE_RING_MIN);
+    CHECK(cap != NULL);
+    /* Push more than a typical pipe buffer (64 KB) so write_all blocks on EAGAIN */
+    for (int i = 0; i < 8; i++) {
+        bh.seq = (uint16_t)i;
+        capture_push(cap, &bh, big);
+    }
+    capture_stats_t stalled_cs = { 0 };
+    CHECK(capture_close(cap, &stalled_cs) == -1);
+    CHECK(stalled_cs.write_errors > 0);
+    CHECK(dup2(saved_stdout, STDOUT_FILENO) >= 0);
+    close(saved_stdout);
+    close(pfd[0]);
 
     if (fails) return 1;
     puts("capture: ok");

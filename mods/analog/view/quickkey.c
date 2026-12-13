@@ -113,14 +113,16 @@ void quickkey_stop(void)
     g_started = 0;
 }
 
-void quickkey_launch_dvr(void)
+int quickkey_launch_dvr(void)
 {
-    if (buttons_taken()) return;
+    if (buttons_taken()) return 0;
     char prefix[256], path[TG_REQUEST_PATH];
     run_path(prefix, sizeof prefix, TG_FILE_LAUNCH);
     static const char line[] = DVR_ENTRY "\n";
-    if (tg_request_put(prefix, "analog_view", line, sizeof line - 1, path, sizeof path) == 0)
+    if (tg_request_put(prefix, "analog_view", line, sizeof line - 1, path, sizeof path) == 0) {
         fprintf(stderr, "quickkey: dvr recovery prompt\n");
-    else
-        fprintf(stderr, "quickkey: no dvr launch request (%s)\n", strerror(errno));
+        return 1;
+    }
+    fprintf(stderr, "quickkey: no dvr launch request (%s)\n", strerror(errno));
+    return 0;
 }

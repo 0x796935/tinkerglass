@@ -6,7 +6,7 @@ import type { Bundle } from "../../core/src/bundle.ts";
 import type { InstalledMods } from "../../core/src/mod/installed.ts";
 import type { KnownMod } from "../../core/src/mod/proxy.ts";
 import { availableUpdates, catalogChoices, catalogReleases, compatibleManifest, compatibleReleases, filterMods, isInstalledRelease, isLegacyMod, marketplaceSelection, modSelectionKey, modVariantKey, spdxLicenseUrl, versionOptions, type ListedMod } from "../src/lib/mod-catalog.ts";
-import { platformAction, reviewWarnings } from "../src/lib/mod-review.ts";
+import { changeAction, platformAction, reviewWarnings } from "../src/lib/mod-review.ts";
 import { loadModDetails, type ModDetailsTarget } from "../src/lib/mod-details.ts";
 import { highlightJson } from "../src/lib/json-highlight.ts";
 
@@ -307,4 +307,13 @@ test("the plan says what happens to tinkerglass itself", () => {
   assert.equal(platformAction("0.2.0", "0.3.0"), "update");
   assert.equal(platformAction("0.3.0", "0.2.0", true), "downgrade");
   assert.equal(platformAction("0.3.0-dev-b", "0.3.0-dev-a"), "update", "the install flow decides what a downgrade is");
+});
+
+test("a mod update to an older version is shown as a downgrade", () => {
+  const side = (version: string) => ({ version, identity: null, capabilities: [] });
+  const change = (from: string, to: string) => ({ id: "alpha", action: "update" as const, from: side(from), to: side(to) });
+  assert.equal(changeAction(change("1.2.0", "1.1.0")), "downgrade");
+  assert.equal(changeAction(change("1.1.0", "1.2.0")), "update");
+  assert.equal(changeAction(change("1.1.0", "1.1.0")), "update");
+  assert.equal(changeAction({ id: "alpha", action: "keep", from: side("1.2.0"), to: side("1.1.0") }), "keep");
 });

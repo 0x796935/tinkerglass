@@ -1,6 +1,7 @@
 import { isCore, isExperimental } from "#core/mod/manifest.ts";
 import type { LocalPlan, MarketplaceChange } from "#core/mod/plan.ts";
 import type { Plan } from "#core/plan.ts";
+import { lt, valid } from "semver";
 
 export function reviewWarnings(prepared: {
   plan: Pick<Plan, "mods">; changes: (LocalPlan["changes"][number] | MarketplaceChange)[];
@@ -10,6 +11,12 @@ export function reviewWarnings(prepared: {
   const untrusted = prepared.changes.filter(({ id, to }) => to?.localSha256 || to?.identity && !trustedIds.includes(id))
     .map(({ id }) => mods.find(({ manifest }) => manifest.id === id)?.manifest.name ?? id);
   return { experimental, untrusted };
+}
+
+/** A mod's `update` that goes to an older version is a downgrade. */
+export function changeAction<T extends LocalPlan["changes"][number] | MarketplaceChange>(change: T): T["action"] | "downgrade" {
+  const from = change.from?.version, to = change.to?.version;
+  return change.action === "update" && valid(from) && valid(to) && lt(to!, from!) ? "downgrade" : change.action;
 }
 
 export type PlatformAction = "install" | "keep" | "update" | "downgrade";

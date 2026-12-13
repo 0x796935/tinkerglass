@@ -111,9 +111,9 @@ static void load_status(state_t *s)
     s->dvr_len = kv_int(t, "dvr_len", 0);
 }
 
-static void send_cmd(const char *line)
+static int send_cmd(const char *line)
 {
-    cmd_append(g_cmd, line);
+    return cmd_append(g_cmd, line);
 }
 
 /* Updates dvr_recovery=<val> in config/analog.conf atomically under config/.lock. */
@@ -324,7 +324,9 @@ int main(int argc, char **argv)
 
     tg_ui *ui = tg_ui_open_popup_at("analog", BAR_X, BAR_Y, BAR_W, BAR_H);
     if (!ui) {
-        if (!manual) send_cmd("retry");
+        if (!manual) {
+            for (int tries = 0; tries < 5 && send_cmd("retry") != 0; tries++) usleep(20000);
+        }
         return 1;
     }
     tg_ui_key_sounds(ui);

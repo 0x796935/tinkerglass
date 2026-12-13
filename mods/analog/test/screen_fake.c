@@ -12,6 +12,7 @@ int screen_open(int w, int h, int (*wait)(void)) {
     return 0;
 }
 void screen_set_back_lease(int on) { (void)on; }
+void screen_set_back_available(int ok) { (void)ok; }
 screen_buf_t *screen_get(void) {
     screen_buf_t *r = NULL;
     pthread_mutex_lock(&mu);

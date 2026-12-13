@@ -114,14 +114,16 @@ static int load(void) {
 /* ---- the UI above us (core.display's lease, docs/mods.md) ---- */
 static char g_lease_path[256], g_ack_path[256];
 static pthread_mutex_t g_lease_mu = PTHREAD_MUTEX_INITIALIZER;
-static int g_back_lease = 1;
+static int g_back_want = 1;
+static int g_back_avail;
 static int g_back_applied = -1;
 
 static int lease_write(int fd, int back) {
     char line[64];
     memset(line, ' ', sizeof line);
     /* the joystick pushed up is ours while the UI shows nothing that takes the buttons: the quick bar (quickkey.c);
-     * Back is claimed only while back_to_exit is enabled so disabling it leaves Back for the stock UI. */
+     * Back is claimed only while back_to_exit is enabled and quickkey's Back watcher is open so disabling it or a
+     * missing device leaves Back for the stock UI. */
     int n = back
         ? snprintf(line, sizeof line, "%d alpha=255 keys=%d,%d", (int)getpid(), TG_KEY_UP_CODE, TG_KEY_BACK_CODE)
         : snprintf(line, sizeof line, "%d alpha=255 keys=%d", (int)getpid(), TG_KEY_UP_CODE);
@@ -130,13 +132,23 @@ static int lease_write(int fd, int back) {
     return pwrite(fd, line, sizeof line, 0) == (ssize_t)sizeof line ? 0 : -1;
 }
 
+static void lease_sync_locked(void) {
+    const int want = g_back_want && g_back_avail;
+    if (S.lease >= 0 && g_back_applied != want)
+        g_back_applied = lease_write(S.lease, want) == 0 ? want : -1;
+}
+
 void screen_set_back_lease(int on) {
-    on = on ? 1 : 0;
     pthread_mutex_lock(&g_lease_mu);
-    g_back_lease = on;
-    if (S.lease >= 0 && g_back_applied != g_back_lease) {
-        g_back_applied = lease_write(S.lease, g_back_lease) == 0 ? g_back_lease : -1;
-    }
+    g_back_want = on ? 1 : 0;
+    lease_sync_locked();
+    pthread_mutex_unlock(&g_lease_mu);
+}
+
+void screen_set_back_available(int ok) {
+    pthread_mutex_lock(&g_lease_mu);
+    g_back_avail = ok ? 1 : 0;
+    lease_sync_locked();
     pthread_mutex_unlock(&g_lease_mu);
 }
 
@@ -152,7 +164,7 @@ static int lease_take(void) {
         struct stat a, b;       /* core.display removes unheld files: is ours still the named one? */
         if (fstat(fd, &a) || stat(g_lease_path, &b) || a.st_ino != b.st_ino || a.st_dev != b.st_dev) { close(fd); continue; }
         pthread_mutex_lock(&g_lease_mu);
-        const int back = g_back_lease;
+        const int back = g_back_want && g_back_avail;
         pthread_mutex_unlock(&g_lease_mu);
         if (ftruncate(fd, 0) < 0 || lease_write(fd, back) < 0) { close(fd); return -1; }
         for (int i = 0; i < 50; i++) {
@@ -160,8 +172,7 @@ static int lease_take(void) {
                 pthread_mutex_lock(&g_lease_mu);
                 S.lease = fd;
                 g_back_applied = back;
-                if (g_back_lease != g_back_applied)
-                    g_back_applied = lease_write(S.lease, g_back_lease) == 0 ? g_back_lease : -1;
+                lease_sync_locked();
                 pthread_mutex_unlock(&g_lease_mu);
                 quickkey_start();
                 return 0;
@@ -177,6 +188,7 @@ static int lease_take(void) {
 static void lease_give(void) {
     pthread_mutex_lock(&g_lease_mu);
     g_back_applied = -1;
+    g_back_avail = 0;
     const int fd = S.lease;
     S.lease = -1;
     pthread_mutex_unlock(&g_lease_mu);

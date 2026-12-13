@@ -12,6 +12,7 @@
 #define _GNU_SOURCE
 #endif
 #include "quickkey.h"
+#include "screen.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -111,6 +112,9 @@ static void *watch(void *arg)
     snprintf(back_dev, sizeof back_dev, "/dev/input/%s", TG_KEY_BACK_DEV);
     int up_fd = open(up_dev, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     int back_fd = !strcmp(up_dev, back_dev) ? up_fd : open(back_dev, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (back_fd < 0 && up_fd >= 0)
+        fprintf(stderr, "quickkey: %s: %s\n", back_dev, strerror(errno));
+    screen_set_back_available(back_fd >= 0);
     if (up_fd < 0 && back_fd < 0) {
         fprintf(stderr, "quickkey: %s: %s\n", up_dev, strerror(errno));
         return NULL;
@@ -145,6 +149,7 @@ static void *watch(void *arg)
             }
         }
     }
+    screen_set_back_available(0);
     if (back_fd >= 0 && back_fd != up_fd) close(back_fd);
     if (up_fd >= 0) close(up_fd);
     return NULL;
@@ -155,6 +160,7 @@ void quickkey_start(void)
     if (g_started) return;
     g_run = 1;
     g_started = pthread_create(&g_thread, NULL, watch, NULL) == 0;
+    if (!g_started) screen_set_back_available(0);
 }
 
 void quickkey_stop(void)

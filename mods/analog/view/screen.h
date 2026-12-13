@@ -11,6 +11,8 @@ typedef struct { uint32_t pushed, shown, dropped, errors; } screen_stats_t;
 int  screen_open(int w, int h, int (*wait)(void));
 /* Whether the gui_hide key lease also claims Back (call before screen_open, or off RT threads when toggled live). */
 void screen_set_back_lease(int on);
+/* Whether quickkey's Back input device is open; Back is claimed only when both lease and availability are set. */
+void screen_set_back_available(int ok);
 screen_buf_t *screen_get(void);         /* a buffer to draw into, NULL while the display has all */
 void screen_put_back(screen_buf_t *b);  /* not shown after all */
 int  screen_push(screen_buf_t *b);

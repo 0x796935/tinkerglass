@@ -12,7 +12,9 @@ test("trust needs a verified attestation of this archive from the organization o
   const fixture = JSON.parse(readFileSync(new URL("../../core/test/fixtures/attestation-set.json", import.meta.url), "utf8"));
   const bundle = fixture.bundles[0];
   const source = modSource("https://github.com/stv0g/tinkerglass-mod-doom");
-  const roles = async (src: typeof source, tag: string, digest: string) => (await assessBundle(bundle, src, tag, digest)).roles;
+  // the fixture was built in stv0g's repository: a maintainer by GitHub account, in this policy
+  const policy = { org: "tinkerglass-org", maintainers: ["stv0g"] };
+  const roles = async (src: typeof source, tag: string, digest: string) => (await assessBundle(bundle, src, tag, digest, policy)).roles;
   assert.deepEqual(await roles(source, "v0.8.1", fixture.sha256), ["provenance", "maintainer"]);
   assert.deepEqual(await roles(source, "v0.8.2", fixture.sha256), ["maintainer"], "provenance is for the exact tag");
   assert.deepEqual(await roles(source, "v0.8.1", "0".repeat(64)), [], "and for the exact archive");
@@ -23,8 +25,9 @@ test("trust needs a verified attestation of this archive from the organization o
   Object.defineProperty(globalThis, "location", { configurable: true, value: new URL("https://site.example") });
   try {
     globalThis.fetch = async () => Response.json({ bundles: fixture.bundles, githubIds: [null] });
-    assert.equal(await trustedMod(source, "v0.8.1", "doom", fixture.sha256), true);
-    assert.equal(await trustedMod(modSource("https://github.com/tinkerglass-org/example"), "v0.8.1", "doom", fixture.sha256), true);
+    // with the real policy that signer is neither the organization nor a listed maintainer
+    assert.equal(await trustedMod(source, "v0.8.1", "doom", fixture.sha256), false);
+    assert.equal(await trustedMod(modSource("https://github.com/tinkerglass-org/example"), "v0.8.1", "doom", fixture.sha256), false);
     await assert.rejects(trustedMod(source, "v0.8.1", "doom", "0".repeat(64)), /does not match the archive/);
     globalThis.fetch = async () => Response.json({ bundles: [], githubIds: [] });
     assert.equal(await trustedMod(source, "v0.8.1", "doom", fixture.sha256), false);

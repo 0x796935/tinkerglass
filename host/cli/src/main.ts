@@ -4,6 +4,7 @@
 // (registered as "dev <command>"); the old top-level names of the moved ones still work, unlisted.
 import { build, packMod } from "./build.ts";
 import "./commands.ts";
+import "./mod-attest.ts";
 import "./devtest.ts";
 import "./mod-fetch.ts";
 import "./mod-proxy.ts";

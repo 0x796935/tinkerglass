@@ -170,7 +170,7 @@ the CLI do, from the SHA-256 of the downloaded bytes and the Sigstore bundles st
 | Trust | Meaning |
 |---|---|
 | Built by tinkerglass | a build provenance attestation signed by the workflow of the mod's own repository, in the `tinkerglass-org` organization, at the release tag (`refs/tags/<tag>`) |
-| Trusted by maintainers | any attestation of the archive signed by a workflow in a repository of a tinkerglass maintainer's account (hardcoded in `contract/mod-proxy.json`: `zuim`, `stv0g`); a maintainer can vouch for a repository that is not theirs |
+| Trusted by maintainers | an attestation of the archive from a maintainer (`trusted_maintainers` in `contract/mod-proxy.json`): a personal Sigstore sign-in (GitHub, Google or Microsoft) of a maintainer's email address, or, for an entry that is a GitHub account name, a workflow in a repository of that account; a maintainer can vouch for a repository that is not theirs |
 | Built by GitHub Actions | a build provenance attestation signed by the mod's own repository's workflow at the release tag, whoever owns it |
 
 Only the first two are trusted. The catalog and installs accept only trusted mods by default; the web app's
@@ -181,6 +181,13 @@ releases `mod plan` and `mod apply` read again. The catalog filters by trust; `.
 and takes `--allow-untrusted` and `--trust=provenance|org|maintainer`.
 Any workflow in a repository can satisfy a check for that repository, so trust proves who built or vouched for the
 archive, not that the workflow or the mod is safe.
+`./tg mod attest <repository URL>` makes a personal attestation: it reads the release through the proxy (so the proxy has it
+cached), signs in through Sigstore's public identity provider in the browser (GitHub, Google or Microsoft;
+`--oidc-provider=` picks one), gets a short-lived Fulcio certificate for that account's email, signs a
+`https://tinkerglass.org/attestation/vouch/v1` statement about the archive's digest and records it in Rekor. The bundle is
+uploaded to the proxy (`--url`, default the public one) with no token: the proxy accepts bundles that verify. `--out` also
+saves it, `--no-upload` only does that. Verification recognises it as a maintainer's when the signing certificate names an
+email listed in `trusted_maintainers`. The signing and the sign-in against the live Sigstore services have not been exercised.
 The proxy caches GitHub provenance, SBOM and other attestation bundles by archive digest for later
 verification, including the ones the maintainers' accounts published for it. It checks structure and subject digest
 only; see [GitHub attestations](mod-proxy.md#attestations).

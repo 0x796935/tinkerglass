@@ -1990,6 +1990,38 @@ test("yank API is scoped, per variant and persistent", async () => {
   }
 });
 
+test("anyone can upload a bundle that verifies; unverifiable ones need an admin token", async () => {
+  const zip = await archive("1.0.0");
+  const sha = await sha256Hex(zip);
+  const checked: string[] = [];
+  const h = await harness({ "owner/any-name": [{ tag: "v1.0.0", id: 1, assetId: 11, zip }] }, {
+    config: { adminPublicKey: ADMIN_PUBLIC_KEY },
+    verifyUpload: async (value, digest) => {
+      checked.push(digest);
+      return JSON.stringify(Buffer.from((value as { dsseEnvelope: { payload: string } }).dsseEnvelope.payload, "base64").toString()).includes("forged") ? { verified: false, error: "bad signature" } : { verified: true };
+    },
+  });
+  try {
+    assert.equal((await h.call(`${REPO}/-/releases/v1.0.0/archive`)).status, 200);
+    const post = (body: unknown, headers: Record<string, string> = {}) =>
+      h.call(attestations(sha), { method: "POST", headers, body: JSON.stringify(body) });
+    const ok = await post(bundle(sha, "personal"));
+    assert.equal(ok.status, 200, "no token needed");
+    assert.equal(((await ok.json()) as { bundles: unknown[] }).bundles.length, 1);
+    assert.deepEqual(checked, [sha], "the bundle was verified for this digest");
+    const forged = await post(bundle(sha, "forged"));
+    assert.equal(forged.status, 422);
+    assert.match(((await forged.json()) as { error: string }).error, /does not verify: bad signature/);
+    assert.equal((await post(Array.from({ length: 9 }, (_, i) => bundle(sha, `n${i}`)))).status, 413, "a cap without a token");
+    assert.equal((await post(bundle(sha, "x"), { authorization: "Bearer nope" })).status, 401, "a token that is sent must be valid");
+    // a valid token is not asked to verify
+    checked.length = 0;
+    assert.equal((await post(bundle(sha, "forged-but-admin"), { authorization: `Bearer ${ADMIN_TOKEN}` })).status, 200);
+    assert.deepEqual(checked, []);
+    assert.equal((await h.call(attestations(sha), { method: "DELETE" })).status, 401, "deleting still needs the token");
+  } finally { rmSync(h.dir, { recursive: true, force: true }); }
+});
+
 test("attestations published by the maintainers' GitHub accounts are stored with the archive", async () => {
   const zip = await archive("1.0.0");
   const sha = await sha256Hex(zip);
@@ -2050,7 +2082,7 @@ test("attestations: fetch, dedupe, upload rules, persistence", async () => {
     const reopened = h.open({ config: {} });
     const again = await (await reopened.handle(new Request(`${BASE}${attestations(sha)}`))).json() as { bundles: unknown[] };
     assert.equal(again.bundles.length, 3);
-    assert.equal((await reopened.handle(new Request(`${BASE}${attestations(sha)}`, { method: "POST", body: "{}" }))).status, 404, "uploads disabled");
+    assert.equal((await reopened.handle(new Request(`${BASE}${attestations(sha)}`, { method: "POST", body: "{}" }))).status, 422, "no token: the bundle is checked, and \"{}\" is none");
     await reopened.close();
   } finally { rmSync(h.dir, { recursive: true, force: true }); }
 });

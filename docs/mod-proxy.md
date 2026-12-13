@@ -211,7 +211,7 @@ database per variant and changed through the admin API; `yanked` is not a config
 |---|---|
 | `refreshSeconds` | 3600; integer from 0 to 2147483 seconds between star refreshes, 0 turns the refresh off |
 | `maxArchiveBytes` | `device.limits.ram_bytes` (also the maximum) |
-| `adminPublicKey` | unset disables uploads, cache deletes and yank changes (404); Ed25519 public key PEM; `TG_PROXY_ADMIN_PUBLIC_KEY` also works |
+| `adminPublicKey` | unset disables cache deletes, yank changes and token uploads (404), not uploads of verifying bundles; Ed25519 public key PEM; `TG_PROXY_ADMIN_PUBLIC_KEY` also works |
 | `requestsPerMinute` | 5; positive integer, per client IP |
 | `trustedProxies` | `[]`; exact IP addresses allowed to supply `CF-Connecting-IP` |
 
@@ -333,10 +333,13 @@ it fetches for the topic check, so a new mod has stars right away. The proxy doe
   `tmaproduction.blob.core.windows.net`; they use raw Snappy block encoding. Compressed and expanded data are each limited
   to 1 MiB. Exceeding a limit, or a pagination loop, fails the whole lookup with nothing stored.
   `github.checkedAt` (and `error`) is recorded, and a failure never blocks serving the archive.
-- **Upload:** `POST .../attestations` with `Authorization: Bearer <JWT>`. The token must have scope
-  `attestations:write`. The addressed variant must be cached (404), and at least one cached variant sharing its digest
-  must not be yanked (410). The body is one bundle or an array, at most 1 MiB (413). All-or-nothing: any invalid
-  bundle gives 422. Idempotent. Returns the attestation set.
+- **Upload:** `POST .../attestations`. Without an `Authorization` header it needs no token: every bundle must verify against
+  the Sigstore public-good root for the digest (422 otherwise), at most 8 bundles per request (413). With
+  `Authorization: Bearer <JWT>` (scope `attestations:write`) bundles are stored on structure and subject digest alone, which
+  also admits bundles of other Sigstore instances; a token that is sent must be valid (401). The addressed variant must be
+  cached (404), and at least one cached variant sharing its digest must not be yanked (410). The body is one bundle or an
+  array, at most 1 MiB (413). All-or-nothing. Idempotent. Returns the attestation set. Whether a mod is trusted is decided by
+  its readers, not by who uploaded a bundle. Deleting still needs `cache:delete`.
 
 ## Security
 

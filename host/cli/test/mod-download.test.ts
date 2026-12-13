@@ -11,6 +11,7 @@ import type { GitHubRelease } from "../../core/src/github-mod.ts";
 import { validateManifest } from "../../core/src/mod/manifest.ts";
 import { readModRelease, writeModRelease, type ModReleaseMeta } from "../../core/src/mod/release.ts";
 import { githubModSource } from "../../core/src/mod/source.ts";
+import { githubMaintainers, TRUST_POLICY } from "../../core/src/mod/trust.ts";
 import { composeMods } from "../../core/src/mod/compose.ts";
 import { makePlan } from "../../core/src/plan.ts";
 import { modReader } from "../src/mod-reader.ts";
@@ -267,8 +268,7 @@ test("direct GitHub reads refuse archives without a trusted attestation unless -
     await assert.rejects(modReader(flags())(mod.source), /is not trusted \(no attestation stored\)/);
     assert.deepEqual(calls.filter((url) => url.includes("/attestations/")).map((url) => url.replace(/sha256:.*/, "")), [
       `https://api.github.com/repos/${mod.source.owner}/${mod.source.repo}/attestations/`,
-      "https://api.github.com/users/zuim/attestations/",
-      "https://api.github.com/users/stv0g/attestations/",
+      ...githubMaintainers(TRUST_POLICY).map((user) => `https://api.github.com/users/${user}/attestations/`),
     ]);
     calls.length = 0;
     assert.equal((await modReader(flags("allow-untrusted"))(mod.source)).digest, mod.digest);
@@ -316,7 +316,8 @@ test("mod fetch uses environment credentials and validates the release archive",
     assert.equal(result.ok, true);
     assert.equal(result.sha256, mod.digest);
     assert.deepEqual(new Uint8Array(readFileSync(join(dir, "out.zip"))), mod.archive);
-    assert.equal(readFileSync(join(dir, "calls"), "utf8").trim().split("\n").length, 6, "release, repository, asset, and the repository and two maintainer attestation lookups");
+    assert.equal(readFileSync(join(dir, "calls"), "utf8").trim().split("\n").length, 4 + githubMaintainers(TRUST_POLICY).length,
+      "release, repository, asset, the repository's attestation lookup and one per GitHub-account maintainer");
     assert.deepEqual(new Uint8Array(readFileSync(join(cache, "sha256", mod.digest))), mod.archive);
     rmSync(output);
     const unavailable = spawnSync(process.execPath, args, { cwd: root, env: { ...env, FAKE_FAIL: "yes" }, encoding: "utf8" });
@@ -594,4 +595,106 @@ exit 1
     assert.equal(refusedLegacy.status, 1);
     assert.match(JSON.parse(refusedLegacy.stdout).error, /installed mods require mod plan and mod apply/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("mod attest signs the release with the given identity and uploads the bundle to the proxy", async () => {
+  await import("../src/mod-attest.ts");
+  const { commands } = await import("../src/registry.ts");
+  const mod = await release("owner", "1.0.0", 1);
+  const idToken = `${Buffer.from("{}").toString("base64url")}.${Buffer.from(JSON.stringify({ email: "me@example.com", email_verified: true })).toString("base64url")}.sig`;
+  const originalFetch = globalThis.fetch;
+  const uploads: { url: string; authorization: string | null; body: unknown }[] = [];
+  const dir = mkdtempSync(join(tmpdir(), "tg-mod-attest-"));
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url === "https://proxy.example/repos/github.com/owner/tinkerglass-mod-alpha/-/releases/v1.0.0/mods")
+        return Response.json({ mods: { alpha: [{ sha256: mod.digest }] } });
+      if (url.endsWith(`/variants/${mod.digest}/archive`))
+        return new Response(mod.archive, { headers: { "x-mod-tag": mod.tag, "x-mod-sha256": mod.digest, "x-mod-release-id": "1", "x-mod-asset-id": "101" } });
+      if (url === "https://fulcio.sigstore.dev/api/v2/signingCert")
+        return Response.json({ signedCertificateEmbeddedSct: { chain: { certificates: ["-----BEGIN CERTIFICATE-----\nAAEC\n-----END CERTIFICATE-----\n"] } } });
+      if (url === "https://rekor.sigstore.dev/api/v1/log/entries")
+        return Response.json({ u: { body: "e30=", integratedTime: 1, logID: "ab".repeat(32), logIndex: 1, verification: { signedEntryTimestamp: "c2V0" } } }, { status: 201 });
+      if (url.endsWith("/attestations") && init?.method === "POST") {
+        uploads.push({ url, authorization: new Headers(init.headers).get("authorization"), body: JSON.parse(String(init.body)) });
+        return Response.json({ sha256: mod.digest, bundles: [], githubIds: [], github: null });
+      }
+      throw new Error(`unexpected request ${url}`);
+    };
+    const results: unknown[] = [];
+    const out = (_human: string, data?: unknown) => { if (data) results.push(data); };
+    const args = (flags: [string, string | true][], pos = [mod.source.url]) =>
+      ({ cmd: "mod attest", pos, flags: new Map<string, string | true>(flags), json: true });
+    const file = join(dir, "bundle.json");
+    const selection: [string, string][] = [["id", "alpha"], ["tag", mod.tag], ["sha256", mod.digest]];
+    const code = await commands["mod attest"].run(args([...selection, ["identity-token", idToken], ["url", "https://proxy.example"],
+      ["token", "admin.jwt.value"], ["out", file], ["json", true]]), out);
+    assert.equal(code, 0);
+    const result = results[0] as { identity: string; uploaded: boolean; sha256: string };
+    assert.equal(result.identity, "me@example.com");
+    assert.equal(result.uploaded, true);
+    assert.equal(uploads.length, 1);
+    assert.equal(uploads[0].url, `https://proxy.example/repos/github.com/owner/tinkerglass-mod-alpha/-/releases/v1.0.0/mods/alpha/variants/${mod.digest}/attestations`);
+    assert.equal(uploads[0].authorization, "Bearer admin.jwt.value");
+    const statement = JSON.parse(Buffer.from((uploads[0].body as { dsseEnvelope: { payload: string } }).dsseEnvelope.payload, "base64").toString());
+    assert.deepEqual(statement.subject[0].digest, { sha256: mod.digest });
+    assert.equal(statement.predicate.mod, "alpha");
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), uploads[0].body);
+
+    await assert.rejects(commands["mod attest"].run(args([["bogus", true]]), out), /unknown mod attest option/);
+    await assert.rejects(commands["mod attest"].run(args([], []), out), /one mod repository URL/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("mod attest uploads to the public proxy by default, without credentials, unless --no-upload", async () => {
+  await import("../src/mod-attest.ts");
+  const { commands } = await import("../src/registry.ts");
+  const mod = await release("owner", "1.0.0", 1);
+  const idToken = `${Buffer.from("{}").toString("base64url")}.${Buffer.from(JSON.stringify({ email: "me@example.com", email_verified: true })).toString("base64url")}.sig`;
+  const originalFetch = globalThis.fetch;
+  const proxy = "https://api.tinkerglass.org";
+  const uploads: { url: string; authorization: string | null }[] = [];
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url === `${proxy}/repos/github.com/owner/tinkerglass-mod-alpha/-/releases/v1.0.0/mods`)
+        return Response.json({ mods: { alpha: [{ sha256: mod.digest }] } });
+      if (url.startsWith(proxy) && url.endsWith(`/variants/${mod.digest}/archive`))
+        return new Response(mod.archive, { headers: { "x-mod-tag": mod.tag, "x-mod-sha256": mod.digest, "x-mod-release-id": "1", "x-mod-asset-id": "101" } });
+      if (url === "https://fulcio.sigstore.dev/api/v2/signingCert")
+        return Response.json({ signedCertificateEmbeddedSct: { chain: { certificates: ["-----BEGIN CERTIFICATE-----\nAAEC\n-----END CERTIFICATE-----\n"] } } });
+      if (url === "https://rekor.sigstore.dev/api/v1/log/entries")
+        return Response.json({ u: { body: "e30=", integratedTime: 1, logID: "ab".repeat(32), logIndex: 1, verification: { signedEntryTimestamp: "c2V0" } } }, { status: 201 });
+      // reading the release straight from GitHub (--no-upload has no proxy to read through)
+      if (url === `https://api.github.com/repos/owner/tinkerglass-mod-alpha`) return Response.json({ topics: ["tinkerglass-mod"] });
+      if (url.includes("/repos/owner/tinkerglass-mod-alpha/releases/tags/")) return Response.json({
+        id: mod.releaseId, url: `https://api.github.com/repos/owner/tinkerglass-mod-alpha/releases/${mod.releaseId}`, tag_name: mod.tag,
+        draft: false, prerelease: false, assets: [{ id: mod.assetId, name: "tinkerglass-mod.zip", state: "uploaded",
+          size: mod.archive.length, digest: `sha256:${mod.digest}`, browser_download_url: "https://github.com/owner/tinkerglass-mod-alpha/releases/download/x/tinkerglass-mod.zip" }] });
+      if (url.includes("github.com") && url.includes("tinkerglass-mod.zip")) return new Response(mod.archive);
+      if (url.endsWith("/attestations") && init?.method === "POST") {
+        uploads.push({ url, authorization: new Headers(init.headers).get("authorization") });
+        return Response.json({ sha256: mod.digest, bundles: [], githubIds: [], github: null });
+      }
+      throw new Error(`unexpected request ${url}`);
+    };
+    const results: { uploaded: boolean }[] = [];
+    let lines = 0;
+    const out = (_human: string, data?: unknown) => { lines++; if (data) results.push(data as { uploaded: boolean }); };
+    const run = (flags: [string, string | true][]) => commands["mod attest"].run({ cmd: "mod attest", pos: [mod.source.url],
+      flags: new Map<string, string | true>([["id", "alpha"], ["tag", mod.tag], ["sha256", mod.digest], ["identity-token", idToken], ["json", true], ...flags]),
+      json: true }, out);
+    assert.equal(await run([]), 0);
+    assert.deepEqual(uploads.map((upload) => [upload.url.startsWith(proxy), upload.authorization]), [[true, null]], "the public proxy, no token");
+    assert.equal(results[0].uploaded, true);
+    assert.equal(lines, 1, "with --json the result is the only output");
+    assert.equal(await run([["no-upload", true]]), 0);
+    assert.equal(uploads.length, 1, "--no-upload sends nothing");
+    assert.equal(results[1].uploaded, false);
+    await assert.rejects(run([["no-upload", true], ["url", proxy]]), /cannot be combined/);
+  } finally { globalThis.fetch = originalFetch; }
 });

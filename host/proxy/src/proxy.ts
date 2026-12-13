@@ -5,7 +5,8 @@ import { readModRelease } from "../../core/src/mod/release.ts";
 import { modImageType } from "../../core/src/mod/manifest.ts";
 import type { ModSource } from "../../core/src/mod/source.ts";
 import { parseAttestationBundle } from "../../core/src/mod/attestation.ts";
-import { TRUST_POLICY } from "../../core/src/mod/trust.ts";
+import { verifyAttestation } from "../../core/src/sigstore.ts";
+import { githubMaintainers, TRUST_POLICY } from "../../core/src/mod/trust.ts";
 import { bundleId, canonicalJson, MAX_BUNDLE_BYTES } from "./attest.ts";
 import { defaultDir, parseConfig, readConfigFile, type ProxyConfig } from "./config.ts";
 import { attestationsOf, GITHUB_HOST, makeForge, type Forge, type ForgeAsset, type ForgeRelease } from "./forge.ts";
@@ -16,6 +17,8 @@ import {
   type AdminTokenScope,
 } from "./admin-auth.ts";
 import { sha256, Store, type ReleasePinRow, type ReleaseRow } from "./store.ts";
+
+const MAX_ANONYMOUS_BUNDLES = 8;
 
 export interface ProxyOptions {
   dir?: string;
@@ -30,6 +33,8 @@ export interface ProxyOptions {
   refresh?: boolean;
   /** per upstream request deadline */
   timeoutMs?: number;
+  /** verifies a bundle uploaded without an admin token (default: Sigstore verification against the public-good root) */
+  verifyUpload?: typeof verifyAttestation;
   /** GitHub users whose attestations are stored with every archive (default: the contract's maintainers) */
   maintainers?: readonly string[];
 }
@@ -102,7 +107,8 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
   if (prefix && !/^\/[^?#]*$/.test(prefix)) throw new Error("--prefix must be an absolute path");
   const dir = options.dir ?? defaultDir(env);
   const store = new Store(dir);
-  const maintainers = options.maintainers ?? TRUST_POLICY.maintainers;
+  const maintainers = options.maintainers ?? githubMaintainers(TRUST_POLICY);
+  const verifyUpload = options.verifyUpload ?? verifyAttestation;
   const master = new AbortController();
   const forge = makeForge({ fetch: options.fetch ?? fetch, signal: master.signal, timeoutMs: options.timeoutMs ?? 60_000, env });
   if (env.TG_PROXY_TOKEN_GITHUB_COM || env.GITHUB_TOKEN)
@@ -557,11 +563,17 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
     allow(request, ["GET", "POST", "DELETE"]);
     checkTag(tag);
     if (!MOD_ID.test(modId) || !DIGEST.test(digest)) throw new ProxyError(400, "invalid mod id or digest");
-    if (request.method === "POST" || request.method === "DELETE") {
-      if (config.adminPublicKey === undefined)
-        throw new ProxyError(404, request.method === "POST" ? "uploads are disabled" : "admin operations are disabled");
-      const scope = request.method === "POST" ? ATTESTATIONS_WRITE_SCOPE : CACHE_DELETE_SCOPE;
-      if (!bearer(request, scope)) throw new ProxyError(401, "invalid admin token");
+    // Anyone may upload bundles that verify against the Sigstore public-good root for this digest;
+    // an admin token also allows bundles this proxy cannot verify (other Sigstore instances).
+    let anonymousUpload = false;
+    if (request.method === "DELETE") {
+      if (config.adminPublicKey === undefined) throw new ProxyError(404, "admin operations are disabled");
+      if (!bearer(request, CACHE_DELETE_SCOPE)) throw new ProxyError(401, "invalid admin token");
+    } else if (request.method === "POST") {
+      if (request.headers.has("authorization")) {
+        if (config.adminPublicKey === undefined) throw new ProxyError(404, "admin operations are disabled");
+        if (!bearer(request, ATTESTATIONS_WRITE_SCOPE)) throw new ProxyError(401, "invalid admin token");
+      } else anonymousUpload = true;
     }
     if (!store.release(ref.key, tag).some((row) => row.mod_id === modId && row.sha256 === digest))
       throw new ProxyError(404, "mod variant not found");
@@ -585,6 +597,13 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
     const items = new Map<string, string>();
     try { for (const b of list) { parseAttestationBundle(b, digest); items.set(bundleId(b), canonicalJson(b)); } }
     catch (error) { throw new ProxyError(422, error instanceof Error ? error.message : "invalid bundle"); }
+    if (anonymousUpload) {
+      if (list.length > MAX_ANONYMOUS_BUNDLES) throw new ProxyError(413, `at most ${MAX_ANONYMOUS_BUNDLES} bundles per upload without an admin token`);
+      for (const bundle of list) {
+        const verdict = await verifyUpload(bundle, digest);
+        if (!verdict.verified) throw new ProxyError(422, `bundle does not verify: ${verdict.error ?? "not verified"}`);
+      }
+    }
     const known = new Set(store.bundleIds(digest));
     const fresh = [...items].filter(([id]) => !known.has(id)).map(([id, text]) => ({ id, text }));
     if (!store.variant(ref.key, tag, modId, digest)) throw new ProxyError(404, "mod variant not found");

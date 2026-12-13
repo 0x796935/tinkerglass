@@ -1,7 +1,7 @@
 import { fetchGitHubMod, fetchPublicMod, type GitHubRelease } from "../../core/src/github-mod.ts";
 import { downloadProxiedMod, modProxyUrl, type ProxiedDownloadOptions } from "../../core/src/mod/proxy.ts";
 import { githubModSource, type ModSource } from "../../core/src/mod/source.ts";
-import { assessTrust, isTrusted, TRUST_POLICY, untrustedError } from "../../core/src/mod/trust.ts";
+import { assessTrust, githubMaintainers, isTrusted, TRUST_POLICY, untrustedError } from "../../core/src/mod/trust.ts";
 import { attestationsOf, makeForge } from "../../proxy/src/forge.ts";
 import type { Args } from "./registry.ts";
 
@@ -40,7 +40,7 @@ export function modReader(a: Args) {
         const controller = new AbortController();
         const forge = makeForge({ fetch, signal: controller.signal, timeoutMs: 60_000, env: process.env });
         try {
-          const bundles = await attestationsOf(forge, `${github.owner}/${github.repo}`, release.digest, TRUST_POLICY.maintainers);
+          const bundles = await attestationsOf(forge, `${github.owner}/${github.repo}`, release.digest, githubMaintainers(TRUST_POLICY));
           const { trust, reasons } = await assessTrust(bundles, source, release.tag, release.digest);
           if (!isTrusted(trust)) throw untrustedError(source, release.tag, reasons);
         } finally { controller.abort(); }

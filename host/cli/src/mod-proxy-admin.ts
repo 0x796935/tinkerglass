@@ -37,7 +37,7 @@ function variantPath(a: Args): string {
   return `${releasePath(a)}/mods/${encodeURIComponent(mod)}/variants/${digest}`;
 }
 
-function proxyUrl(base: string, path: string): string {
+export function proxyUrl(base: string, path: string): string {
   let url: URL;
   try { url = new URL(base); }
   catch (error) { throw new Error("--url must be an absolute HTTP(S) URL", { cause: error }); }
@@ -48,7 +48,7 @@ function proxyUrl(base: string, path: string): string {
   return url.toString();
 }
 
-function authorization(a: Args, scope: AdminTokenScope): string {
+export function authorization(a: Args, scope: AdminTokenScope): string {
   const keyPath = a.flags.get("key");
   const supplied = a.flags.get("token");
   if (keyPath !== undefined && supplied !== undefined)
@@ -73,13 +73,13 @@ function parseBundle(path: string): string {
   return text;
 }
 
-async function requestProxy(url: string, method: "POST" | "DELETE", token: string,
+export async function requestProxy(url: string, method: "POST" | "DELETE", token: string | undefined,
   body: string | undefined, out: Out): Promise<number> {
   const response = await fetch(url, {
     method,
     redirect: "error",
     headers: {
-      authorization: `Bearer ${token}`,
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
       ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
     signal: AbortSignal.timeout(ADMIN_REQUEST_TIMEOUT_MS),

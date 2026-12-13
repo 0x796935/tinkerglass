@@ -55,6 +55,15 @@ int main(void) {
     settings_read("/nonexistent/analog.conf", &s);
     CHECK(s.wide == 1 && s.combine == 2 && s.click_filter == CVBS_CLICK_IMPULSES && s.temporal == 1);
     CHECK(s.channel_filter == 1 && s.steady_black == 1 && s.flywheel == 1 && s.hold_lost == 1);
+    CHECK(s.dvr_secs == 0 && s.dvr_suggest == 1);
+    s = from("dvr_recovery=5 s\ndvr_suggest=0\n");
+    CHECK(s.dvr_secs == 5 && s.dvr_suggest == 0);
+    s = from("dvr_recovery=10 s\n");
+    CHECK(s.dvr_secs == 10 && s.dvr_suggest == 1);
+    s = from("dvr_recovery=15 s\n");
+    CHECK(s.dvr_secs == 15);
+    s = from("dvr_recovery=Off\n");
+    CHECK(s.dvr_secs == 0);
     s = from("record_fields=1\nbandwidth=20 MHz\nclick_filter=Off\ntemporal_filter=0\n");
     CHECK(s.wide == 1 && s.click_filter == 0 && s.temporal == 0 && s.combine == 2);
     s = from("bandwidth=20 MHz\nantennas=Two combined\n");

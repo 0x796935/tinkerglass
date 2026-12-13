@@ -4,4 +4,6 @@
 #define ANALOG_QUICKKEY_H
 void quickkey_start(void);
 void quickkey_stop(void);
+/* Launches the DVR recovery prompt (analog.2) if no stock UI or popup currently holds the buttons. */
+void quickkey_launch_dvr(void);
 #endif

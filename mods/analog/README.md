@@ -69,6 +69,8 @@ In More > tinkerglass > Mods > Analog FPV (or `tg config analog key=value`):
 | `hold_lost_lines` | on | Lines with nothing of the picture left (the signal gone for a moment) show the frame before's, up to two frames in a row; a weak picture is still shown as it is. Applies at once. |
 | `temporal_filter` | on | Mixes still parts of the picture with the frame before, for less grain. Applies at once. |
 | `search_on_open` | on | Opening the channel page in analog mode searches by itself when the last search is older than 10 minutes or found no video. Never while a picture is on air (a search stops the picture) and never while an O4 aircraft is armed. In O4 mode, and with the setting off, only the very first entry searches: the page cannot see an O4 link, and a search drops it. |
+| `dvr_recovery` | Off | Keeps a rolling in-RAM buffer of the last 5, 10 or 15 seconds of decoded video (15 fps, ~20/40/60 MB RAM, zero SD card wear, works in all antenna modes). On signal loss it keeps recording for 1.5 s to capture the crash moment, then freezes so snow does not overwrite the footage. When enabled, the quick bar also shows a **DVR** tile to open replay manually. Applies at once. |
+| `dvr_suggest` | on | When `dvr_recovery` is enabled and signal is lost after a live picture, opens a prompt at the bottom of the screen to replay the last 5, 10 or 15 seconds. Closes automatically if live signal returns. Applies at once. |
 
 Every picture also writes `radio.log` beside `analog.status`: every 10 s the fields, sync, noise, signal, gain and
 the samples lost to the ring and to pauses, and each break of the stream with how long it was silent.
@@ -230,6 +232,9 @@ npx tsx --test mods/analog/test/*.test.ts      # rows, list, entry, service, pic
 ```
 
 On the goggles `bin/analog_view -f 5843` shows a channel and prints its statistics every 2 s (leave analog first);
+`analog_view -f 5843 -c /mnt/media_rw/sdcard0/capture.iqp` tees the raw IQP baseband stream while viewing;
+`analog_view capture -f 5843 -o /mnt/media_rw/sdcard0/capture.iqp [-t 10] [-b 10|20] [-m 1|2|4]` captures raw baseband without decoding (use `-o -` to stream to stdout);
+`analog_view -r <recording.iqp>` replays any recorded format (`PHASE8`, `IQ44`, `PH8X2`, `IQ8X4`);
 `analog_view load <hook>` and `analog_view stock` restart the radio with the hook or without.
 
 ## Credits

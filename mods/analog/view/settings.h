@@ -15,6 +15,8 @@ typedef struct {
     int temporal;       /* mix still parts of the picture with the frame before (field_calm) */
     int flywheel;       /* line and field flywheel (fm_cvbs_demod's flywheel) */
     int hold_lost;      /* lines with nothing of the picture left show the frame before's (field_calm) */
+    int dvr_secs;       /* rolling DVR recovery buffer length in seconds: 0 (off), 5, 10, or 15 */
+    int dvr_suggest;    /* suggest DVR recovery replay popup on signal loss */
 } analog_settings_t;
 
 /* Defaults for what the file does not say, or when there is no file */

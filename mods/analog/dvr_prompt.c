@@ -142,10 +142,10 @@ static void draw(tg_ui *ui, const state_t *s, int focus, int replaying, int acti
                   paused ? C_PENDING : C_VALUE);
         char cap[32], val[16];
         snprintf(cap, sizeof cap, paused ? "PAUSED · %ds" : "REPLAY · %ds", active_secs);
-        snprintf(val, sizeof val, "BACK=Live");
+        snprintf(val, sizeof val, "Live");
         draw_tile(ui, T_INFO, 0, cap, val, paused ? C_PENDING : C_GOOD);
     } else {
-        draw_tile(ui, T_ACTION, focus == T_ACTION, "CANCEL", "Dismiss", C_VALUE);
+        draw_tile(ui, T_ACTION, focus == T_ACTION, "CANCEL", "Skip", C_VALUE);
         char val[16];
         snprintf(val, sizeof val, "%d s", s->dvr_secs);
         draw_tile(ui, T_INFO, 0, "SIGNAL LOST", val, C_PENDING);

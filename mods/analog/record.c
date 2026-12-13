@@ -118,8 +118,10 @@ static int rate_change(void *rm, int start, int standard, int idle, int pending)
 }
 
 static volatile int g_ours;             /* started while analog */
+static volatile int g_auto_started;     /* current recording was started by auto_record */
 static volatile int g_auto_suppressed;  /* user manually stopped recording in this analog session */
 static int g_auto_pause;                /* worker backoff rounds after an auto-start attempt */
+static int64_t g_auto_loss_t0;          /* monotonic ns when signal loss began during an auto recording */
 
 #define REC_FIELD_NTSC (1001 / 60000.0)
 #define REC_FIELD_PAL  (1 / 50.0)
@@ -160,6 +162,11 @@ int record_auto_want(int auto_on, int analog, int has_video, int running, int us
     return auto_on && analog && has_video && !running && !user_stopped;
 }
 
+int record_auto_stop(int auto_started, int running, int has_video, int64_t loss_ms)
+{
+    return auto_started && running && !has_video && loss_ms >= TG_RECORD_AUTO_STOP_LOSS_MS;
+}
+
 static int state(void) { return R.get ? R.state(R.get()) : IDLE; }
 int record_runs(void) { int s = state(); return s == STARTING || s == RECORDING; }
 
@@ -195,6 +202,7 @@ int record_press(int trigger, int long_press)
     if (r && want) F_SET(F.pending, 0);
     if (r == 0) {
         g_ours = want;
+        g_auto_started = 0;
         g_auto_suppressed = !want;
     }
     /* a start that never began recording is replaced; one whose files wait for their times is not */
@@ -310,14 +318,29 @@ void record_step(int analog, const char *status)
         if (!auto_on) g_auto_suppressed = 0;
         if (g_auto_pause > 0) g_auto_pause--;
         const int has_video = !strncmp(status, "state=viewing\n", 14) && strstr(status, "\nlink=1\n") != NULL && strstr(status, "\nvideo=1\n") != NULL;
-        if (g_auto_pause == 0 && record_auto_want(auto_on, analog, has_video, record_runs(), g_auto_suppressed)) {
+        const int running = record_runs();
+        if (!running) { g_auto_started = 0; g_auto_loss_t0 = 0; }
+        if (g_auto_pause == 0 && record_auto_want(auto_on, analog, has_video, running, g_auto_suppressed)) {
             g_auto_pause = 20;          /* 5 s backoff if the recorder does not start (e.g. no SD card) */
-            record_press(BY_QUICK_BAR, 0);
+            if (record_press(BY_QUICK_BAR, 0) && g_ours) g_auto_started = 1;
+        } else if (g_auto_started && running) {
+            const int64_t now = now_ns(CLOCK_MONOTONIC);
+            if (has_video) g_auto_loss_t0 = 0;
+            else if (!g_auto_loss_t0) g_auto_loss_t0 = now;
+            if (g_auto_loss_t0 && record_auto_stop(g_auto_started, running, has_video, (now - g_auto_loss_t0) / 1000000LL)) {
+                g_auto_started = 0;
+                g_auto_loss_t0 = 0;
+                const int r = R.stop(R.get());
+                if (r == 0) { g_ours = 0; F_SET(F.t1, now); }
+                TG_LOG(H, r ? TG_WARN : TG_INFO, "recording: stopped after %d ms signal loss: %d", TG_RECORD_AUTO_STOP_LOSS_MS, r);
+            }
         }
     }
     if (analog) return;
+    g_auto_started = 0;
     g_auto_suppressed = 0;
     g_auto_pause = 0;
+    g_auto_loss_t0 = 0;
     if (!g_ours) return;
     g_ours = 0;
     if (!record_runs()) return;

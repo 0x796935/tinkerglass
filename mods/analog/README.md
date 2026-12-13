@@ -71,7 +71,7 @@ In More > tinkerglass > Mods > Analog FPV (or `tg config analog key=value`):
 | `search_on_open` | on | Opening the channel page in analog mode searches by itself when the last search is older than 10 minutes or found no video. Never while a picture is on air (a search stops the picture) and never while an O4 aircraft is armed. In O4 mode, and with the setting off, only the very first entry searches: the page cannot see an O4 link, and a search drops it. |
 | `dvr_recovery` | Off | Keeps a rolling in-RAM buffer of the last 5, 10 or 15 seconds of decoded video (15 fps, ~20/40/60 MB RAM, zero SD card wear, works in all antenna modes). On signal loss it keeps recording for 1.5 s to capture the crash moment, then freezes so snow does not overwrite the footage. When enabled, the quick bar also shows a **DVR** tile to open replay manually. Applies at once. |
 | `dvr_suggest` | on | When `dvr_recovery` is enabled and signal is lost after a live picture, opens a prompt at the bottom of the screen to replay the last 5, 10 or 15 seconds. Closes automatically if live signal returns. Applies at once. |
-| `auto_record` | off | Automatically starts the goggles' DVR when analog video locks, and stops it when leaving analog. Manual stop suppresses auto-start until leaving analog. Applies at once. |
+| `auto_record` | off | Automatically starts the goggles' DVR when analog video locks, and stops it after 5 s of signal loss or when leaving analog. Manual stop suppresses auto-start until leaving analog. Applies at once. |
 
 Every picture also writes `radio.log` beside `analog.status`: every 10 s the fields, sync, noise, signal, gain and
 the samples lost to the ring and to pauses, and each break of the stream with how long it was silent.

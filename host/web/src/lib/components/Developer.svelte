@@ -64,6 +64,7 @@
     } catch (e) { app.error = `pull ${path}: ${e instanceof Error ? e.message : e}`; }
   }
   function setScan(on: boolean) { scan = on; try { localStorage.setItem("tg.scan", on ? "1" : "0"); } catch { /* ignore */ } }
+  import { TRUST_POLICY } from "#core/mod/trust.ts";
 </script>
 
 <div class="card dev">
@@ -79,8 +80,8 @@
     When enabling ADB, also try unknown DJI command ids (only for untested firmware; their effect is unknown)
   </label>
   <label class="check small">
-    <input type="checkbox" bind:checked={app.allowUnattested} />
-    Show and install untrusted mods, including ZIPs and local checkouts (not recommended; this page session only)
+    <input type="checkbox" bind:checked={app.allowUntrusted} />
+    Show and install untrusted mods: not built in the {TRUST_POLICY.org} organization or trusted by maintainers, including ZIPs and local checkouts (not recommended; this page session only)
   </label>
 
   {#if app.link}

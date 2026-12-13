@@ -3,12 +3,13 @@ import { device } from "#core/contract.ts";
 import { compareModCounts, type KnownMod } from "#core/mod/proxy.ts";
 import type { ModSource } from "#core/mod/source.ts";
 import type { InstalledMod } from "#core/mod/installed.ts";
+import { matchesTrust, type ModTrust, type TrustFilter } from "#core/mod/trust.ts";
 import { gt, prerelease, rcompare, satisfies, valid } from "semver";
 
 export type ListedMod =
   | { kind: "local"; mod: { id: string; directory: string; manifest?: Manifest } }
   | { kind: "installed"; mod: InstalledMod }
-  | { kind: "remote"; mod: KnownMod; local?: { id: string; directory: string; manifest?: Manifest } };
+  | { kind: "remote"; mod: KnownMod & { trust?: ModTrust }; local?: { id: string; directory: string; manifest?: Manifest } };
 
 export const LOCAL_VERSION = "local";
 
@@ -79,7 +80,7 @@ export function compatibleManifest(manifest: Manifest, platform: string, firmwar
   return supportsFirmware(manifest, platform, firmware);
 }
 
-export function compatibleReleases(mods: KnownMod[], platform: string, firmware: string, allowUnknown = false, sdk = device.sdk): KnownMod[] {
+export function compatibleReleases<T extends KnownMod>(mods: T[], platform: string, firmware: string, allowUnknown = false, sdk = device.sdk): T[] {
   return mods.filter((mod) => mod.yanked === undefined &&
     compatibleManifest(mod.manifest, platform, firmware, allowUnknown, sdk))
     .sort((a, b) => rcompare(a.version, b.version) || a.tag.localeCompare(b.tag));
@@ -119,6 +120,7 @@ export function filterMods(
   mods: ListedMod[], query: string, origin: "all" | "local" | "remote",
   status: "all" | ModMaturity, sort: "name" | "stars" | "downloads" | "attestations" | "author",
   attested: "all" | "yes" | "no" = "all",
+  trust: TrustFilter = "all",
 ): ListedMod[] {
   const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   return mods.filter((item) => {
@@ -131,6 +133,7 @@ export function filterMods(
     if (status !== "all" && (!manifest || modMaturity(manifest) !== status)) return false;
     const count = kind === "remote" ? mod.attestations : 0;
     if (attested === "yes" && !count || attested === "no" && count) return false;
+    if (trust !== "all" && !(kind === "remote" && mod.trust && matchesTrust(mod.trust, trust))) return false;
     const text = [
       mod.id, manifest?.name, manifest?.summary, manifest?.description, manifest?.version,
       manifest?.license, ...(manifest ? authorNames(manifest) : []),

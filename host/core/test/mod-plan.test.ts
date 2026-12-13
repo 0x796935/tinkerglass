@@ -192,7 +192,7 @@ test("local RAM preview retains proxied releases and installed ZIP mods", async 
       } });
     };
     const readExact = (source: typeof beta.source, identity: { tag: string; sha256: string }) =>
-      downloadProxiedMod("https://proxy.example", source, identity.tag, { unattested: true, sha256: identity.sha256 });
+      downloadProxiedMod("https://proxy.example", source, identity.tag, { allowUntrusted: true, sha256: identity.sha256 });
     const readLocal = async () => ({ sha256: gamma.digest, mod: gamma.mod });
     const result = await planLocalMods(bundle, installed, ["alpha"], null, readExact, readLocal);
     assert.deepEqual(requests, [
@@ -248,7 +248,7 @@ test("local RAM preview combines selected proxy releases with local mods", async
     };
     const read = (source: typeof beta.source, tag?: string, variant?: { id?: string; sha256?: string }) =>
       downloadProxiedMod("https://proxy.example", source, tag, {
-        unattested: true, ...(variant?.id ? { modId: variant.id } : {}),
+        allowUntrusted: true, ...(variant?.id ? { modId: variant.id } : {}),
         ...(variant?.sha256 ? { sha256: variant.sha256 } : {}),
       });
     const result = await planLocalMods(bundle, snapshot([oldBeta, gamma]), ["alpha"], null,

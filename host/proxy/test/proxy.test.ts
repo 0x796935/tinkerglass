@@ -177,7 +177,7 @@ async function harness(releases: Record<string, Release[]>, extra: Partial<Proxy
   let clock = 1_000_000;
   const open = (more: Partial<ProxyOptions> = {}) => {
     const proxy = createProxy({
-      dir, fetch: gh.fetcher, refresh: false, log: (l) => logs.push(l), now: () => clock, env: {}, ...extra, ...more,
+      dir, fetch: gh.fetcher, refresh: false, log: (l) => logs.push(l), now: () => clock, env: {}, maintainers: [], ...extra, ...more,
     });
     // Older cases use the fixture shorthand; requests still exercise the new route.
     const handle = proxy.handle.bind(proxy);
@@ -1988,6 +1988,30 @@ test("yank API is scoped, per variant and persistent", async () => {
     await reopened?.close();
     await h.done();
   }
+});
+
+test("attestations published by the maintainers' GitHub accounts are stored with the archive", async () => {
+  const zip = await archive("1.0.0");
+  const sha = await sha256Hex(zip);
+  const releases = { "owner/any-name": [{ tag: "v1.0.0", id: 1, assetId: 11, zip }] };
+  const gh = github(releases);
+  gh.state.attestations = [bundle(sha, "repository")];
+  const asked: string[] = [];
+  const h = await harness(releases, { maintainers: ["zuim", "stv0g"], fetch: async (input, init) => {
+    const url = String(input);
+    const user = /^https:\/\/api\.github\.com\/users\/([^/]+)\/attestations\/sha256:([0-9a-f]+)/.exec(url);
+    if (!user) return gh.fetcher(input, init);
+    asked.push(`${user[1]} ${user[2] === sha}`);
+    return user[1] === "zuim" ? Response.json({ attestations: [{ bundle: bundle(sha, "maintainer") }] })
+      : new Response("{}", { status: 404 });
+  } });
+  try {
+    await h.call(`${REPO}/-/releases/v1.0.0/archive`);
+    const set = await (await h.call(attestations(sha))).json() as { bundles: unknown[]; github: { error?: string } };
+    assert.equal(set.bundles.length, 2, "the repository's and zuim's; stv0g has none");
+    assert.equal(set.github.error, undefined);
+    assert.deepEqual(asked, [`zuim true`, `stv0g true`]);
+  } finally { rmSync(h.dir, { recursive: true, force: true }); }
 });
 
 test("attestations: fetch, dedupe, upload rules, persistence", async () => {

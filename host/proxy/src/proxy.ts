@@ -5,9 +5,10 @@ import { readModRelease } from "../../core/src/mod/release.ts";
 import { modImageType } from "../../core/src/mod/manifest.ts";
 import type { ModSource } from "../../core/src/mod/source.ts";
 import { parseAttestationBundle } from "../../core/src/mod/attestation.ts";
+import { TRUST_POLICY } from "../../core/src/mod/trust.ts";
 import { bundleId, canonicalJson, MAX_BUNDLE_BYTES } from "./attest.ts";
 import { defaultDir, parseConfig, readConfigFile, type ProxyConfig } from "./config.ts";
-import { GITHUB_HOST, makeForge, type Forge, type ForgeAsset, type ForgeRelease } from "./forge.ts";
+import { attestationsOf, GITHUB_HOST, makeForge, type Forge, type ForgeAsset, type ForgeRelease } from "./forge.ts";
 import { ProxyError } from "./http.ts";
 import { RateLimitError, RateLimiter } from "./rate-limit.ts";
 import {
@@ -29,6 +30,8 @@ export interface ProxyOptions {
   refresh?: boolean;
   /** per upstream request deadline */
   timeoutMs?: number;
+  /** GitHub users whose attestations are stored with every archive (default: the contract's maintainers) */
+  maintainers?: readonly string[];
 }
 
 export interface Proxy {
@@ -99,6 +102,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
   if (prefix && !/^\/[^?#]*$/.test(prefix)) throw new Error("--prefix must be an absolute path");
   const dir = options.dir ?? defaultDir(env);
   const store = new Store(dir);
+  const maintainers = options.maintainers ?? TRUST_POLICY.maintainers;
   const master = new AbortController();
   const forge = makeForge({ fetch: options.fetch ?? fetch, signal: master.signal, timeoutMs: options.timeoutMs ?? 60_000, env });
   if (env.TG_PROXY_TOKEN_GITHUB_COM || env.GITHUB_TOKEN)
@@ -158,7 +162,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
     if (version === undefined) return;
     await flight(`a:${ref.key}:${digest}:${version}`, async () => {
       try {
-        const found = (await ref.forge.attestations(ref.path, digest)).map((b) => ({ bundle: parseAttestationBundle(b.bundle, digest), githubId: b.githubId }));
+        const found = (await attestationsOf(ref.forge, ref.path, digest, maintainers)).map((b) => ({ bundle: parseAttestationBundle(b.bundle, digest), githubId: b.githubId }));
         const items = new Map<string, { text: string; githubId?: number }>();
         for (const { bundle, githubId } of found) {
           items.set(bundleId(bundle), { text: canonicalJson(bundle), ...(githubId !== undefined ? { githubId } : {}) });

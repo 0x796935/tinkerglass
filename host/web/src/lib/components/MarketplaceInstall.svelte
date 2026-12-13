@@ -115,7 +115,7 @@
     <div class="section-heading">
       <div><h3 id="marketplace-heading">Available mods</h3><p class="small muted">Browse available mods or add your own.</p></div>
     </div>
-    {#if installed.length && !app.allowUnattested}
+    {#if installed.length && !app.allowUntrusted}
       <p class="small muted">Untrusted or unavailable installed mods are hidden. Enable untrusted mods in Developer settings to manage them.</p>
     {/if}
     {#if snapshotLoading}<p class="small muted" role="status">Loading installed mods…</p>
@@ -131,11 +131,11 @@
     {/if}
   </section>
 
-  {#if app.allowUnattested}
+  {#if app.allowUntrusted}
     <AddRepository {sources} disabled={busy || !!app.busy || snapshotLoading || !!snapshotError} onadd={addMods} onremove={removeSource} onbusychange={(value) => { adding = value; }} />
   {/if}
 
-  {#if app.allowUnattested}<section class="card options" aria-labelledby="zip-heading">
+  {#if app.allowUntrusted}<section class="card options" aria-labelledby="zip-heading">
     <div>
       <h3 id="zip-heading">Add Mod from ZIP file</h3>
       <p class="small muted">Choose mod release ZIPs not listed above.</p>

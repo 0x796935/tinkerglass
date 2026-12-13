@@ -111,7 +111,7 @@
           })}?mod=${encodeURIComponent(detail.id ?? detail.manifest.id)}&sha256=${selected.sha256}`);
         }} /></div>
       {/if}
-      <ModFacts {manifest} source={detail.source} tag={detail.tag} stars={detail.stars} downloads={detail.downloads} attestations={detail.attestations} />
+      <ModFacts {manifest} source={detail.source} tag={detail.tag} stars={detail.stars} downloads={detail.downloads} attestations={detail.attestations} trust={detail.trust} />
       {#if detail.yanked !== undefined}<p class="note warn" role="alert">
           Yanked{detail.yanked ? `: ${detail.yanked}` : ""}
         </p>{/if}

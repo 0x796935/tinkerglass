@@ -40,12 +40,12 @@ test("a proxied archive without a valid attestation is refused unless explicitly
     } });
   };
   try {
-    await assert.rejects(downloadProxiedMod("https://proxy.example", source, "v1.0.0"), /no valid attestation \(none stored\)/);
+    await assert.rejects(downloadProxiedMod("https://proxy.example", source, "v1.0.0"), /is not trusted \(no attestation stored\)/);
     bundles = fixture.bundles;
     await assert.rejects(downloadProxiedMod("https://proxy.example", source, "v1.0.0"), /does not match the archive/,
       "a genuine attestation for another archive does not vouch for this one");
     const before = attestationRequests;
-    const allowed = await downloadProxiedMod("https://proxy.example", source, "v1.0.0", { unattested: true });
+    const allowed = await downloadProxiedMod("https://proxy.example", source, "v1.0.0", { allowUntrusted: true });
     assert.equal(allowed.digest, digest);
     assert.equal(attestationRequests, before);
   } finally { globalThis.fetch = original; }

@@ -78,7 +78,17 @@ test("catalog sorts proxy downloads and stars independently, including zero and 
   const mods: ListedMod[] = [remote("alpha", 1, 9), remote("beta", 3, 0), remote("gamma", 0, null)];
   assert.deepEqual(filterMods(mods, "", "all", "all", "attestations").map((item) => item.mod.id), ["alpha", "gamma", "beta"]);
   assert.deepEqual(filterMods(mods, "", "all", "all", "name", "yes").map((item) => item.mod.id), ["alpha", "gamma"]);
-  assert.deepEqual(filterMods(mods, "", "all", "all", "name", "no").map((item) => item.mod.id), ["beta"]);
+  const withTrust: ListedMod[] = mods.map((item, i) => item.kind === "remote"
+    ? { ...item, mod: { ...item.mod, trust: [
+      { provenance: true, org: true, maintainer: false }, { provenance: false, org: false, maintainer: false },
+      { provenance: true, org: false, maintainer: true }][i] } } : item);
+  const ids = (trust: "all" | "provenance" | "org" | "maintainer") =>
+    filterMods(withTrust, "", "all", "all", "name", "all", trust).map((item) => item.mod.id);
+  assert.deepEqual(ids("all"), ["alpha", "beta", "gamma"]);
+  assert.deepEqual(ids("provenance"), ["alpha", "gamma"]);
+  assert.deepEqual(ids("org"), ["alpha"]);
+  assert.deepEqual(ids("maintainer"), ["gamma"]);
+  assert.deepEqual(filterMods(mods, "", "all", "all", "name", "all", "org"), [], "mods without verified trust never match a trust filter");
   assert.deepEqual(filterMods(mods, "", "all", "all", "downloads").map((item) => item.mod.id), ["beta", "alpha", "gamma"]);
   assert.deepEqual(filterMods(mods, "", "all", "all", "stars").map((item) => item.mod.id), ["alpha", "beta", "gamma"]);
 });

@@ -6,8 +6,9 @@ A pull-through cache and CORS proxy for GitHub mod releases. The web app and CLI
 including repository releases, mod manifests, variant digests, download counts, stars and attestations.
 
 The proxy does not authenticate catalog or archive readers and does not verify publisher signatures.
-Install clients validate archive contents and verify required GitHub Actions attestations locally;
-the proxy checks attestation structure and subject digest only.
+Install clients validate archive contents and verify GitHub Actions attestations locally, trusting only builds in
+the `tinkerglass-org` organization and attestations by the maintainers (see [mods](mods.md)); the proxy checks
+attestation structure and subject digest only.
 
 It fetches releases only from GitHub repositories with the `tinkerglass-mod` topic and serves only complete, valid mod
 releases. Before each upstream release lookup (including blob recovery), it checks the repository's topics; missing topics
@@ -316,6 +317,9 @@ it fetches for the topic check, so a new mod has stars right away. The proxy doe
 - Bundles belong to an artifact digest and are shared by every variant with it. Duplicates (canonical hash) are stored once.
 - Every bundle, fetched or uploaded, must have a basic Sigstore bundle shape and a subject digest equal to the artifact
   digest. There is no signature, certificate or identity check: acceptance means "attests this digest".
+- A GitHub lookup asks for the repository's attestations and for those of each maintainer account listed in
+  `contract/mod-proxy.json` (`GET /users/<user>/attestations/sha256:<digest>`), since a maintainer can vouch for an archive
+  from a repository of their own. A 404 means none; any other failure fails the whole lookup, which is then recorded and retried.
 - Automatic GitHub lookups only add bundles; empty results, errors and 404 never remove existing bundles. Admin
   `DELETE` explicitly clears all bundles and lookup status for a digest.
 - The attestation route requires the exact cached repository, tag, mod ID and digest;

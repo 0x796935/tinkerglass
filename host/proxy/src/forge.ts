@@ -27,6 +27,8 @@ export interface Forge {
   stars(path: string): Promise<number>;
   /** bundles with GitHub's attestation id when it can be told (from the bundle URL) */
   attestations(path: string, sha256: string): Promise<{ bundle: unknown; githubId?: number }[]>;
+  /** the same for the attestations a GitHub user (any of their repositories) published for the digest */
+  userAttestations(user: string, sha256: string): Promise<{ bundle: unknown; githubId?: number }[]>;
   get(url: string, accept: string, max?: number, limitStatus?: number): Promise<Fetched>;
 }
 
@@ -35,6 +37,15 @@ export interface ForgeContext {
   signal: AbortSignal;
   timeoutMs: number;
   env: Record<string, string | undefined>;
+}
+
+/** The repository's attestations plus those published by the given GitHub users (the maintainers who may vouch for it). */
+export async function attestationsOf(
+  forge: Forge, path: string, sha256: string, users: readonly string[],
+): Promise<{ bundle: unknown; githubId?: number }[]> {
+  const all = await forge.attestations(path, sha256);
+  for (const user of users) all.push(...await forge.userAttestations(user, sha256));
+  return all;
 }
 
 export const JSON_LIMIT = 2 * 1024 * 1024;
@@ -133,50 +144,52 @@ export function makeForge(ctx: ForgeContext): Forge {
       if (n === undefined) throw new ProxyError(502, "invalid star count");
       return n;
     },
-    async attestations(path, sha256) {
-      let next: string | undefined = `${api}/repos/${path}/attestations/sha256:${sha256}?per_page=100`;
-      const seen = new Set<string>();
-      const bundles: { bundle: unknown; githubId?: number }[] = [];
-      let bytes = 0;
-      const add = (bundle: unknown, githubId?: number) => {
-        bytes += Buffer.byteLength(JSON.stringify(bundle));
-        if (bytes > MAX_BUNDLE_BYTES) throw new ProxyError(413, "attestations exceed size limit");
-        bundles.push({ bundle, ...(githubId !== undefined ? { githubId } : {}) });
-      };
-      for (let page = 0; next; page++) {
-        if (seen.has(next)) throw new ProxyError(502, "attestation pagination loop");
-        seen.add(next);
-        const res = await get(next, "application/json");
-        if (res.status === 404 && page === 0) return [];
-        if (res.status !== 200) throw new ProxyError(502, `forge answered HTTP ${res.status}`);
-        let body: unknown;
-        try { body = JSON.parse(new TextDecoder().decode(res.body)); } catch { throw new ProxyError(502, "forge sent invalid JSON"); }
-        if (!record(body) || !Array.isArray(body.attestations)) throw new ProxyError(502, "invalid attestation response");
-        for (const item of body.attestations) {
-          if (!record(item)) throw new ProxyError(502, "invalid attestation entry");
-          if (item.bundle !== undefined && item.bundle !== null) add(item.bundle);
-          else if (typeof item.bundle_url === "string") {
-            let bundleUrl: URL;
-            try { bundleUrl = checkUrl(item.bundle_url); }
-            catch { throw new ProxyError(502, "invalid attestation bundle URL"); }
-            if (bundleUrl.origin !== BUNDLE_ORIGIN || bundleUrl.hash || !/\/[A-Za-z0-9._-]+\.json\.sn$/.test(bundleUrl.pathname))
-              throw new ProxyError(502, "invalid attestation bundle URL");
-            const file = await getBundle(bundleUrl.href);
-            if (file.status !== 200) throw new ProxyError(502, `bundle download answered HTTP ${file.status}`);
-            const githubId = Number(/\/(\d+)\.json\.sn$/.exec(bundleUrl.pathname)?.[1]);
-            try { add(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(decodeSnappyBlock(file.body, MAX_BUNDLE_BYTES))), Number.isSafeInteger(githubId) && githubId > 0 ? githubId : undefined); }
-            catch (error) {
-              if (error instanceof ProxyError) throw error;
-              if (error instanceof SnappySizeError) throw new ProxyError(413, "attestation bundle exceeds size limit");
-              throw new ProxyError(502, "invalid bundle JSON");
-            }
-          } else throw new ProxyError(502, "attestation entry has no bundle");
-        }
-        const link = /<([^>]+)>\s*;\s*rel="?next"?/.exec(res.headers.get("link") ?? "");
-        next = link ? new URL(link[1], res.url).href : undefined;
-      }
-      return bundles;
-    },
+    attestations: (path, sha256) => attestationsAt(`${api}/repos/${path}/attestations/sha256:${sha256}?per_page=100`),
+    userAttestations: (user, sha256) => attestationsAt(`${api}/users/${encodeURIComponent(user)}/attestations/sha256:${sha256}?per_page=100`),
   };
+  async function attestationsAt(first: string): Promise<{ bundle: unknown; githubId?: number }[]> {
+    let next: string | undefined = first;
+    const seen = new Set<string>();
+    const bundles: { bundle: unknown; githubId?: number }[] = [];
+    let bytes = 0;
+    const add = (bundle: unknown, githubId?: number) => {
+      bytes += Buffer.byteLength(JSON.stringify(bundle));
+      if (bytes > MAX_BUNDLE_BYTES) throw new ProxyError(413, "attestations exceed size limit");
+      bundles.push({ bundle, ...(githubId !== undefined ? { githubId } : {}) });
+    };
+    for (let page = 0; next; page++) {
+      if (seen.has(next)) throw new ProxyError(502, "attestation pagination loop");
+      seen.add(next);
+      const res = await get(next, "application/json");
+      if (res.status === 404 && page === 0) return [];
+      if (res.status !== 200) throw new ProxyError(502, `forge answered HTTP ${res.status}`);
+      let body: unknown;
+      try { body = JSON.parse(new TextDecoder().decode(res.body)); } catch { throw new ProxyError(502, "forge sent invalid JSON"); }
+      if (!record(body) || !Array.isArray(body.attestations)) throw new ProxyError(502, "invalid attestation response");
+      for (const item of body.attestations) {
+        if (!record(item)) throw new ProxyError(502, "invalid attestation entry");
+        if (item.bundle !== undefined && item.bundle !== null) add(item.bundle);
+        else if (typeof item.bundle_url === "string") {
+          let bundleUrl: URL;
+          try { bundleUrl = checkUrl(item.bundle_url); }
+          catch { throw new ProxyError(502, "invalid attestation bundle URL"); }
+          if (bundleUrl.origin !== BUNDLE_ORIGIN || bundleUrl.hash || !/\/[A-Za-z0-9._-]+\.json\.sn$/.test(bundleUrl.pathname))
+            throw new ProxyError(502, "invalid attestation bundle URL");
+          const file = await getBundle(bundleUrl.href);
+          if (file.status !== 200) throw new ProxyError(502, `bundle download answered HTTP ${file.status}`);
+          const githubId = Number(/\/(\d+)\.json\.sn$/.exec(bundleUrl.pathname)?.[1]);
+          try { add(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(decodeSnappyBlock(file.body, MAX_BUNDLE_BYTES))), Number.isSafeInteger(githubId) && githubId > 0 ? githubId : undefined); }
+          catch (error) {
+            if (error instanceof ProxyError) throw error;
+            if (error instanceof SnappySizeError) throw new ProxyError(413, "attestation bundle exceeds size limit");
+            throw new ProxyError(502, "invalid bundle JSON");
+          }
+        } else throw new ProxyError(502, "attestation entry has no bundle");
+      }
+      const link = /<([^>]+)>\s*;\s*rel="?next"?/.exec(res.headers.get("link") ?? "");
+      next = link ? new URL(link[1], res.url).href : undefined;
+    }
+    return bundles;
+  }
   return forge;
 }

@@ -203,7 +203,7 @@ test("automatic updates select compatible non-yanked variants", async () => {
     compatible,
   ];
   const requests: string[] = [];
-  const options = { modId: "alpha", unattested: true,
+  const options = { modId: "alpha", allowUntrusted: true,
     compatibility: { platform: "zv902", firmware: "01.00.1600", sdk: device.sdk } };
   try {
     globalThis.fetch = async (input) => {
@@ -236,10 +236,10 @@ test("automatic updates select compatible non-yanked variants", async () => {
     variants = [{ ...compatible, sha256: newerDigest }, compatible];
     assert.equal((await downloadProxiedMod("https://proxy.example", source, "v1.0.0", options)).digest, digest);
     await assert.rejects(downloadProxiedMod("https://proxy.example", source, "v1.0.0",
-      { ...options, unattested: false }), /no usable variant.*SDK.*no valid attestation/);
+      { ...options, allowUntrusted: false }), /no usable variant.*SDK.*is not trusted/);
     variants = [compatible, { ...compatible, sha256: secondDigest }];
     await assert.rejects(downloadProxiedMod("https://proxy.example", source, "v1.0.0",
-      { ...options, unattested: false }), /no usable variant.*no valid attestation.*no valid attestation/);
+      { ...options, allowUntrusted: false }), /no usable variant.*is not trusted.*is not trusted/);
   } finally { globalThis.fetch = original; }
 });
 

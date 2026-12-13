@@ -144,7 +144,7 @@ register(`${MOD}installed`, {
 
 async function marketplaceCmd(a: Args, out: Out, apply: boolean): Promise<number> {
     for (const flag of a.flags.keys())
-      if (!["bundle", "remove", "mod-proxy", "updates", "temporary", "serial", "json", "allow-unattested", "id", "tag", "sha256", ...(apply ? ["confirm", "yes"] : [])].includes(flag))
+      if (!["bundle", "remove", "mod-proxy", "updates", "temporary", "serial", "json", "allow-untrusted", "id", "tag", "sha256", ...(apply ? ["confirm", "yes"] : [])].includes(flag))
         throw new Error(`unknown marketplace option --${flag}`);
     if (typeof a.flags.get("temporary") === "string") throw new Error("--temporary takes no value");
     const temporary = a.flags.has("temporary");
@@ -263,13 +263,13 @@ async function marketplaceCmd(a: Args, out: Out, apply: boolean): Promise<number
 
 register(`${MOD}plan`, {
   summary: "preview a complete marketplace mod set without installing it",
-  usage: "tg mod plan --bundle=<core-only zip> [repository URL or mod ZIP ... | --updates] [--id=<id> --tag=<tag> --sha256=<digest>] [--remove=<id,...>] [--temporary] [--mod-proxy=<url>] [--allow-unattested] [--serial=S]",
+  usage: "tg mod plan --bundle=<core-only zip> [repository URL or mod ZIP ... | --updates] [--id=<id> --tag=<tag> --sha256=<digest>] [--remove=<id,...>] [--temporary] [--mod-proxy=<url>] [--allow-untrusted] [--serial=S]",
   run: (a, out) => marketplaceCmd(a, out, false),
 });
 
 register(`${MOD}apply`, {
   summary: "install a marketplace mod set: shows the plan and asks first (--yes: no question; --confirm=<hash>: install exactly the plan mod plan showed)",
-  usage: "tg mod apply --bundle=<core-only zip> [repository URL or mod ZIP ... | --updates] [--id=<id> --tag=<tag> --sha256=<digest>] [--remove=<id,...>] [--temporary] [--mod-proxy=<url>] [--allow-unattested] [--yes | --confirm=<confirmation>] [--serial=S]",
+  usage: "tg mod apply --bundle=<core-only zip> [repository URL or mod ZIP ... | --updates] [--id=<id> --tag=<tag> --sha256=<digest>] [--remove=<id,...>] [--temporary] [--mod-proxy=<url>] [--allow-untrusted] [--yes | --confirm=<confirmation>] [--serial=S]",
   run: (a, out) => marketplaceCmd(a, out, true),
 });
 
@@ -496,7 +496,7 @@ register("install", {
 
 register(`${DEV}push`, {
   summary: "build the working tree (or a pull request's CI bundle: --pr=<n>, needs gh) and install it to RAM (gone after a reboot) — the dev loop; --undo: end the temporary install now, as a restart would",
-  usage: "tg dev push [mod or repository URL ...] [--experimental] [--bundle=zip|--pr=<n> [--repo=owner/name]] [--mod-proxy=<url>] [--allow-unattested] [--preview|--confirm=<hash>] | tg dev push --undo",
+  usage: "tg dev push [mod or repository URL ...] [--experimental] [--bundle=zip|--pr=<n> [--repo=owner/name]] [--mod-proxy=<url>] [--allow-untrusted] [--preview|--confirm=<hash>] | tg dev push --undo",
   run: async (a, out) => {
     if (a.flags.has("undo") && (a.flags.has("preview") || a.flags.has("confirm")))
       throw new Error("--undo cannot be combined with --preview or --confirm");

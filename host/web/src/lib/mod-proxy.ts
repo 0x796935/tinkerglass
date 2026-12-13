@@ -5,28 +5,18 @@ import {
 import { modSource, type ModSource } from "#core/mod/source.ts";
 import { device } from "#core/contract.ts";
 import { compatibleManifest } from "#web/mod-catalog.ts";
-import { decodeStatement, GITHUB_ACTIONS_ISSUER, verifyAttestation } from "#core/sigstore.ts";
-import proxyContract from "../../../../contract/mod-proxy.json" with { type: "json" };
+import { assessTrust, isTrusted, NO_TRUST, untrustedError, type ModTrust } from "#core/mod/trust.ts";
 
-export type CatalogMod = KnownMod & { trusted: boolean };
+export type CatalogMod = KnownMod & { trust: ModTrust; trusted: boolean };
 
-function officialSource(source: ModSource): boolean {
-  return source.url === `https://github.com/${proxyContract.trusted_github_owner}/${source.repo}` &&
-    source.owner === proxyContract.trusted_github_owner;
-}
-
-export async function verifiedBuildProvenance(bundle: unknown, source: ModSource, tag: string, digest: string): Promise<boolean> {
-  const verdict = await verifyAttestation(bundle, digest, {
-    issuer: GITHUB_ACTIONS_ISSUER, repository: source.url, ref: `refs/tags/${tag}`,
-  });
-  return verdict.verified && decodeStatement(bundle).predicateType === "https://slsa.dev/provenance/v1";
+/** What the marketplace's attestations of an archive prove, verified here and not taken from the marketplace. */
+export async function trustOf(source: ModSource, tag: string, id: string, digest: string, attestations = 1): Promise<ModTrust> {
+  if (!attestations) return NO_TRUST;
+  return (await assessTrust(await loadAttestations(source, tag, id, digest), source, tag, digest)).trust;
 }
 
 export async function trustedMod(source: ModSource, tag: string, id: string, digest: string): Promise<boolean> {
-  if (!officialSource(source)) return false;
-  for (const { bundle } of await loadAttestations(source, tag, id, digest))
-    if (await verifiedBuildProvenance(bundle, source, tag, digest)) return true;
-  return false;
+  return isTrusted(await trustOf(source, tag, id, digest));
 }
 
 export function proxyUrl(): string {
@@ -45,45 +35,46 @@ async function marketplaceRequest<T>(request: () => Promise<T>): Promise<T> {
 
 export const listKnownMods = async (): Promise<CatalogMod[]> => {
   const mods = await marketplaceRequest(() => listMods(proxyUrl(), true));
-  return Promise.all(mods.map(async (mod) => ({
-    ...mod, trusted: mod.attestations > 0 && await trustedMod(mod.source, mod.tag, mod.id, mod.sha256),
-  })));
+  return Promise.all(mods.map(async (mod) => {
+    // attestations the marketplace cannot serve or that do not check out leave the mod untrusted
+    const trust = await trustOf(mod.source, mod.tag, mod.id, mod.sha256, mod.attestations).catch(() => NO_TRUST);
+    return { ...mod, trust, trusted: isTrusted(trust) };
+  }));
 };
 export const proxiedArchiveUrl = (source: ModSource, tag: string, id: string, digest: string) =>
   modProxyArchiveUrl(proxyUrl(), source, tag, id, digest);
 export const loadAttestations = (source: ModSource, tag: string, id: string, digest: string) =>
   marketplaceRequest(() => fetchProxiedAttestations(proxyUrl(), source, tag, id, digest));
 export const downloadBrowserMod = async (
-  source: ModSource, tag?: string, unattested = false,
+  source: ModSource, tag?: string, allowUntrusted = false,
   variant: Partial<Pick<ModVariantSelection, "id" | "sha256">> & Pick<ProxiedDownloadOptions, "compatibility" | "installed"> = {},
 ) => {
-  if (!unattested && !officialSource(source))
-    throw new Error(`${source.url}: untrusted mods require the Developer setting`);
   const release = await marketplaceRequest(() => downloadProxiedMod(proxyUrl(), source, tag, {
-    unattested, ...(variant.id ? { modId: variant.id } : {}), ...(variant.sha256 ? { sha256: variant.sha256 } : {}),
+    allowUntrusted, ...(variant.id ? { modId: variant.id } : {}), ...(variant.sha256 ? { sha256: variant.sha256 } : {}),
     ...(variant.installed ? { installed: variant.installed } : {}),
     ...(variant.compatibility ? { compatibility: variant.compatibility } : {}),
   }));
-  if (!unattested && !await trustedMod(source, release.tag, release.mod.meta.manifest.id, release.digest))
-    throw new Error(`${source.url}@${release.tag}: no valid official build provenance attestation`);
+  if (!allowUntrusted) {
+    const { trust, reasons } = await assessTrust(
+      await loadAttestations(source, release.tag, release.mod.meta.manifest.id, release.digest), source, release.tag, release.digest);
+    if (!isTrusted(trust)) throw untrustedError(source, release.tag, reasons);
+  }
   return release;
 };
 
-export function downloadSelectedMod(selection: ModVariantSelection, unattested = false) {
-  return downloadBrowserMod(selection.source, selection.tag, unattested,
+export function downloadSelectedMod(selection: ModVariantSelection, allowUntrusted = false) {
+  return downloadBrowserMod(selection.source, selection.tag, allowUntrusted,
     { id: selection.id, sha256: selection.sha256 });
 }
 
 export async function addBrowserRepository(
-  input: string, selected: string[], firmware: string, sdk = device.sdk, unattested = false,
+  input: string, selected: string[], firmware: string, sdk = device.sdk, allowUntrusted = false,
 ): Promise<KnownMod[]> {
   const url = input.trim();
   if (/\s/.test(url)) throw new Error("Enter one repository URL at a time.");
   const source = modSource(url);
   if (selected.includes(source.url)) throw new Error("This repository is already selected.");
   if (!firmware) throw new Error("Connect goggles with a known firmware version before adding a repository.");
-  if (!unattested && !officialSource(source))
-    throw new Error(`${source.url}: untrusted mods require the Developer setting`);
   const proxy = proxyUrl();
   const tag = await marketplaceRequest(() => announceProxiedMod(proxy, source));
   const mods = await marketplaceRequest(() => listMods(proxy, true));
@@ -99,7 +90,7 @@ export async function addBrowserRepository(
   }
   const selectedMods: KnownMod[] = [];
   for (const id of new Set(compatible.map((mod) => mod.id))) {
-    const release = await downloadBrowserMod(source, tag, unattested, {
+    const release = await downloadBrowserMod(source, tag, allowUntrusted, {
       id, compatibility: { platform: device.platform, firmware, sdk },
     });
     const mod = compatible.find((item) => item.id === id && item.sha256 === release.digest);

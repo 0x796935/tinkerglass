@@ -2,12 +2,13 @@
   import Icon from "./Icon.svelte";
   import VerifiedBadge from "./VerifiedBadge.svelte";
   import { loadAttestations } from "#web/mod-proxy.ts";
-  import { decodeStatement, GITHUB_ACTIONS_ISSUER, verifyAttestation, type AttestationStatement, type AttestationVerdict } from "#core/sigstore.ts";
+  import { decodeStatement, type AttestationStatement, type AttestationVerdict } from "#core/sigstore.ts";
+  import { assessBundle, TRUST_LABELS, type TrustRole } from "#core/mod/trust.ts";
   import { predicateLabel, provenanceView } from "#web/attestation-view.ts";
   import { highlightJson } from "#web/json-highlight.ts";
   import type { ModSource } from "#core/mod/source.ts";
 
-  type Item = { statement: AttestationStatement; verdict: AttestationVerdict; githubId?: number };
+  type Item = { statement: AttestationStatement; verdict: AttestationVerdict; roles: TrustRole[]; githubId?: number };
   let { digest, source, id, archiveUrl, repoUrl, tag }: {
     digest: string; source: ModSource; id: string; archiveUrl?: string; repoUrl?: string; tag?: string;
   } = $props();
@@ -20,10 +21,10 @@
     let active = true;
     loading = true; error = ""; items = [];
     loadAttestations(currentSource, currentTag, currentId, current)
-      .then((bundles) => Promise.all(bundles.map(async ({ bundle, githubId }): Promise<Item> => ({
-        statement: decodeStatement(bundle), verdict: await verifyAttestation(bundle, current, repoUrl && tag ? { issuer: GITHUB_ACTIONS_ISSUER, repository: repoUrl, ref: `refs/tags/${tag}` } : undefined),
-        ...(githubId !== undefined ? { githubId } : {}),
-      }))))
+      .then((bundles) => Promise.all(bundles.map(async ({ bundle, githubId }): Promise<Item> => {
+        const { verdict, roles } = await assessBundle(bundle, currentSource, currentTag, current);
+        return { statement: decodeStatement(bundle), verdict, roles, ...(githubId !== undefined ? { githubId } : {}) };
+      })))
       .then((value) => { if (active) items = value; },
         (e) => { if (active) error = e instanceof Error ? e.message : String(e); })
       .finally(() => { if (active) loading = false; });
@@ -41,9 +42,9 @@
   {:else}
     <p class="small muted">
       Verified in this browser against the Sigstore public-good trust root: the signature, the certificate chain, the
-      transparency log entry, and that GitHub Actions signed it for this repository and release tag. This shows who built the archive and from what, not that the mod is safe.
+      transparency log entry, and who signed it. A mod is trusted when it was built in the tinkerglass organization or a maintainer vouches for it. This shows who built the archive and from what, not that the mod is safe.
     </p>
-    {#each items as { statement, verdict, githubId }, i (i)}
+    {#each items as { statement, verdict, roles, githubId }, i (i)}
       {@const view = provenanceView(statement, verdict.identity)}
       <article class="att" class:failed={!verdict.verified}>
         <header>
@@ -55,6 +56,8 @@
             <span class="verdict bad"><Icon name="alert" size={14} /> Not verified</span>
           {/if}
           <h3>{predicateLabel(statement.predicateType)}</h3>
+          {#each roles as role (role)}<span class="verdict ok">{TRUST_LABELS[role]}</span>{/each}
+          {#if verdict.verified && !roles.length}<span class="verdict bad" title="Valid signature, but not by this repository's workflow, the organization or a maintainer">Unrecognized signer</span>{/if}
           {#if repoUrl}<a class="gh" href={githubId ? `${repoUrl}/attestations/${githubId}` : `${repoUrl}/attestations`}
             title={githubId ? "Open this attestation on GitHub" : "Open the repository's attestations on GitHub"}><Icon name="github" size={14} /> View on GitHub ↗</a>{/if}
         </header>

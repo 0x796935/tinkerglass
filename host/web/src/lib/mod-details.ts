@@ -4,6 +4,7 @@ import type { Manifest } from "#core/mod/manifest.ts";
 import type { InstalledMods } from "#core/mod/installed.ts";
 import type { KnownMod } from "#core/mod/proxy.ts";
 import { modSource, type ModSource } from "#core/mod/source.ts";
+import type { ModTrust } from "#core/mod/trust.ts";
 import { compatibleReleases, modVariantKey } from "#web/mod-catalog.ts";
 
 export type ModDetailsTarget =
@@ -13,7 +14,7 @@ export type ModDetailsTarget =
 
 export type ModDetails = {
   manifest: Manifest; origin: string; source?: ModSource; tag?: string; id?: string; digest?: string;
-  stars?: number | null; downloads?: number; attestations?: number; yanked?: string;
+  stars?: number | null; downloads?: number; attestations?: number; yanked?: string; trust?: ModTrust;
   versions?: { tag: string; version: string; sha256: string }[];
   /** variant keys of the releases of this mod that are installed on the connected goggles */
   installedVariants?: string[];
@@ -21,7 +22,7 @@ export type ModDetails = {
 
 export async function loadModDetails(target: ModDetailsTarget, deps: {
   locals: { id: string; directory: string }[]; platform: string; firmware: string;
-  listKnownMods: () => Promise<KnownMod[]>; loadBundle: () => Promise<Bundle>;
+  listKnownMods: () => Promise<(KnownMod & { trust?: ModTrust })[]>; loadBundle: () => Promise<Bundle>;
   installedSnapshot: () => Promise<InstalledMods | null>; currentBundle: () => Bundle | null;
 }): Promise<ModDetails> {
   checkTarget(target);
@@ -39,6 +40,7 @@ export async function loadModDetails(target: ModDetailsTarget, deps: {
       ? [modVariantKey(item.release.identity)] : []);
     return { manifest: mod.manifest, origin: "Remote", installedVariants, source: mod.source, tag: mod.tag, id: mod.id, digest: mod.sha256,
       stars: mod.stars, downloads: mod.downloads, attestations: mod.attestations, yanked: mod.yanked,
+      ...(mod.trust ? { trust: mod.trust } : {}),
       versions: compatible.filter((item) => item.id === mod.id)
         .map(({ tag, version, sha256 }) => ({ tag, version, sha256 })) };
   }

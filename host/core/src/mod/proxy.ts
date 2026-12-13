@@ -3,7 +3,7 @@ import { boundedBody, type GitHubRelease } from "../github-mod.ts";
 import { supportsFirmware, validateManifest, type Manifest } from "./manifest.ts";
 import { verifyModReleaseIdentity } from "./identity.ts";
 import { parseAttestationBundle, type SigstoreBundle } from "./attestation.ts";
-import { GITHUB_ACTIONS_ISSUER, verifyAttestation } from "../sigstore.ts";
+import { assessTrust, isTrusted, NO_TRUST, untrustedError, UntrustedModError, type ModTrust } from "./trust.ts";
 import { modSource, sameModSource, type ModSource } from "./source.ts";
 import { IncompatibleModSdkError } from "./release.ts";
 import { satisfies } from "semver";
@@ -235,20 +235,19 @@ export async function announceProxiedMod(
 }
 
 export interface ProxiedDownloadOptions {
-  /** install without a valid attestation (the marketplace is then trusted for who built the archive) */
-  unattested?: boolean;
+  /** accept archives that are not built by the organization or trusted by maintainers */
+  allowUntrusted?: boolean;
   modId?: string;
   sha256?: string;
   installed?: { tag: string; sha256: string };
   compatibility?: { platform: string; firmware: string | null; sdk: string };
 }
 
-class UnattestedVariantError extends Error {}
 
 /**
  * The proxy supplies release identity; archive contents are verified against it locally. Unless
- * `unattested`, the hash of the downloaded bytes must also be attested by a Sigstore signature that
- * GitHub Actions issued for this repository and release tag, so the proxy cannot substitute an archive.
+ * `allowUntrusted`, the hash of the downloaded bytes must also be vouched for by Sigstore signatures
+ * that GitHub Actions issued (see `assessTrust`), so the proxy cannot substitute an archive.
  */
 export async function downloadProxiedMod(proxy: string, input: ModSource, tag?: string, options: ProxiedDownloadOptions = {}): Promise<GitHubRelease> {
   const source = modSource(input.url);
@@ -303,7 +302,7 @@ export async function downloadProxiedMod(proxy: string, input: ModSource, tag?: 
     let result: GitHubRelease;
     try { result = await downloadCandidate(candidate); }
     catch (error) {
-      if (!(error instanceof IncompatibleModSdkError) && !(error instanceof UnattestedVariantError)) throw error;
+      if (!(error instanceof IncompatibleModSdkError) && !(error instanceof UntrustedModError)) throw error;
       if (ordered.length === 1) throw error;
       rejected.push(`${candidate.sha256}: ${error.message}`);
       continue;
@@ -339,16 +338,19 @@ export async function downloadProxiedMod(proxy: string, input: ModSource, tag?: 
           options.compatibility.firmware !== null &&
           !supportsFirmware(manifest, options.compatibility.platform, options.compatibility.firmware)))
       throw new Error("mod proxy returned an incompatible variant");
-    if (options.unattested) return verified;
-    const expect = { issuer: GITHUB_ACTIONS_ISSUER, repository: source.url, ref: `refs/tags/${verified.tag}` };
-    const reasons: string[] = [];
-    for (const { bundle } of await fetchProxiedAttestations(proxy, source, verified.tag, selected.id, verified.digest)) {
-      const verdict = await verifyAttestation(bundle, verified.digest, expect);
-      if (verdict.verified) return verified;
-      reasons.push(verdict.error ?? "not verified");
-    }
-    throw new UnattestedVariantError(`${source.url}@${verified.tag} has no valid attestation (${reasons.join("; ") || "none stored"})`);
+    if (options.allowUntrusted) return verified;
+    const { trust, reasons } = await assessTrust(
+      await fetchProxiedAttestations(proxy, source, verified.tag, selected.id, verified.digest), source, verified.tag, verified.digest);
+    if (!isTrusted(trust)) throw untrustedError(source, verified.tag, reasons);
+    return verified;
   }
+}
+
+/** What the proxy's stored attestations of a listed archive prove; an archive with none is not trusted. */
+export async function proxiedTrust(proxy: string, mod: Pick<KnownMod, "source" | "tag" | "id" | "sha256" | "attestations">): Promise<ModTrust> {
+  if (!mod.attestations) return NO_TRUST;
+  const bundles = await fetchProxiedAttestations(proxy, mod.source, mod.tag, mod.id, mod.sha256);
+  return (await assessTrust(bundles, mod.source, mod.tag, mod.sha256)).trust;
 }
 
 /** The proxy's stored bundles for an archive digest; each one is checked to attest that digest. */

@@ -164,23 +164,32 @@ gh attestation verify tinkerglass-mod.zip --repo <owner>/<mod-repo> \
 
 Verification checks the archive's digest, signing identity and source commit; the signed
 provenance also identifies the Actions run. The proxy itself does not verify signatures. The web app and
-the CLI do when they download a release through a proxy (`downloadProxiedMod`): the SHA-256 of the downloaded bytes must be
-attested by a Sigstore bundle whose certificate GitHub Actions issued for that repository and the release tag
-(`refs/tags/<tag>`), or the install is refused. The web app additionally requires build provenance from a
-`github.com/tinkerglass-org` repository for the exact archive and tag. Its catalog hides other releases and local
-checkouts by default; Developer settings can enable untrusted mods for the current page session, including ZIPs.
-The CLI can override its attestation check with `--allow-unattested`. Downloads straight from GitHub
-(CLI without `--mod-proxy`), mod ZIPs and local checkouts are not attested; for GitHub they rely on the release asset digest.
-Any workflow in the repository can satisfy the check, so it
-proves where the archive was built, not that the workflow is trustworthy.
+the CLI do, from the SHA-256 of the downloaded bytes and the Sigstore bundles stored for it
+(`host/core/src/mod/trust.ts`). A bundle counts only if GitHub Actions issued its certificate, and for what it vouches for:
+
+| Trust | Meaning |
+|---|---|
+| Built by tinkerglass | a build provenance attestation signed by the workflow of the mod's own repository, in the `tinkerglass-org` organization, at the release tag (`refs/tags/<tag>`) |
+| Trusted by maintainers | any attestation of the archive signed by a workflow in a repository of a tinkerglass maintainer's account (hardcoded in `contract/mod-proxy.json`: `zuim`, `stv0g`); a maintainer can vouch for a repository that is not theirs |
+| Built by GitHub Actions | a build provenance attestation signed by the mod's own repository's workflow at the release tag, whoever owns it |
+
+Only the first two are trusted. The catalog and installs accept only trusted mods by default; the web app's
+Developer setting (this page session) and the CLI's `--allow-untrusted` also allow the rest, including mods without any
+attestation, ZIPs and local checkouts. The CLI checks every release it reads, through a proxy or straight from GitHub
+(for GitHub it asks the API for the repository's and the maintainers' attestations itself), including the installed
+releases `mod plan` and `mod apply` read again. The catalog filters by trust; `./tg mod list` lists trusted mods
+and takes `--allow-untrusted` and `--trust=provenance|org|maintainer`.
+Any workflow in a repository can satisfy a check for that repository, so trust proves who built or vouched for the
+archive, not that the workflow or the mod is safe.
 The proxy caches GitHub provenance, SBOM and other attestation bundles by archive digest for later
-verification. It checks structure and subject digest only; see
-[GitHub attestations](mod-proxy.md#attestations).
+verification, including the ones the maintainers' accounts published for it. It checks structure and subject digest
+only; see [GitHub attestations](mod-proxy.md#attestations).
 The web detail page loads a release's bundles and verifies each in the browser (`host/core/src/sigstore.ts`): the
 DSSE signature, the Fulcio certificate chain and the Rekor signed entry timestamp, against the pinned
 Sigstore public-good trust root. Build provenance is shown as readable rows. Bundles from other Sigstore
-instances (such as GitHub's own for private repositories) show as not verified. The cards' key counter is the cached
-bundle count, not a verification result. The detail page applies the same identity check as installs.
+instances (such as GitHub's own for private repositories) show as not verified. Each bundle also shows what it vouches
+for. The cards' badge counter is the cached bundle count; the "Trusted" or "Untrusted" chip is the verification result,
+the same one installs use.
 
 ## Web panels
 
@@ -281,8 +290,8 @@ Use `--mod-proxy=<url>` for a running
 proxy, or `--proxy-dir` and `--proxy-config` for a different local cache and configuration. Sort
 the list with `--sort=downloads` or `--sort=stars`.
 The proxy fetches and caches each release; the app checks its identity and archive
-again before use. The catalogue supports metadata search, source and maturity filters, and
-an attestation filter, and sorting by name, downloads, stars, attestations or author. Download counts cover only archives
+again before use. The catalogue supports metadata search, source, maturity and trust filters, and
+sorting by name, downloads, stars, attestations or author. Download counts cover only archives
 served by that proxy, not GitHub or other proxies. Missing star counts are omitted. Remote cards link to
 the repository and listed release; select a mod's title for its full metadata and highlighted manifest.
 Entries removed while the catalog loads are omitted and logged; refresh to load the current catalog.

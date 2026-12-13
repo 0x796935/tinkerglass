@@ -64,3 +64,15 @@ test("GitHub attestations can span more than ten pages", async () => {
   });
   assert.equal((await forge.attestations("owner/repo", digest)).length, 11);
 });
+
+test("user attestations use the users endpoint and the same bundle handling", async () => {
+  const urls: string[] = [];
+  const bundle = { mediaType: "test bundle" };
+  const fetch: typeof globalThis.fetch = async (input) => {
+    urls.push(String(input));
+    return Response.json({ attestations: [{ bundle }] });
+  };
+  assert.deepEqual(await make(fetch).userAttestations("Zuim", digest), [{ bundle }]);
+  assert.deepEqual(urls, [`https://api.github.com/users/Zuim/attestations/sha256:${digest}?per_page=100`]);
+  assert.deepEqual(await make(async () => new Response("{}", { status: 404 })).userAttestations("nobody", digest), []);
+});

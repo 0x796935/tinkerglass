@@ -100,7 +100,7 @@ class App {
   nudges = $state(0);
   devMode = $state(stored("tg.dev", false));
   /** Allow untrusted mods for this page session only. */
-  allowUnattested = $state(false);
+  allowUntrusted = $state(false);
   needClick = $state(false);
   /** the page lost the goggles (unplugged, adb gone, two status reads in a row failed): what
    *  `status` says is the last sighting, not what the goggles do now */
@@ -161,7 +161,7 @@ class App {
   /** Developer mode keeps ADB connected (the terminal and the remote screen use it). */
   setDevMode(on: boolean) {
     this.devMode = on;
-    if (!on) this.allowUnattested = false;
+    if (!on) this.allowUntrusted = false;
     store("tg.dev", on);
     if (!this.usb || !this.link && !this.dev) return;
     if (on && !this.dev) void WebAdbDevice.connect(false, this.usb).then((d) => { this.dev = d; }, (e) => { this.error = String(e?.message ?? e); });
@@ -637,10 +637,10 @@ class App {
 
   async previewMarketplace(selections: MarketplaceModSelection[], remove: string[], files: File[] = [],
     expected?: InstalledMods | null, localIds: string[] = []): Promise<MarketplacePreview> {
-    const allowUnattested = this.allowUnattested;
+    const allowUntrusted = this.allowUntrusted;
     if (new Set(localIds).size !== localIds.length || localIds.some((id) => !localModIds.includes(id)))
       throw new Error("local mods are only available from the local development server");
-    if (localIds.length && !allowUnattested)
+    if (localIds.length && !allowUntrusted)
       throw new Error("local mods require the Developer setting for untrusted mods");
     const goggles = this.g, link = this.link, dev = this.dev;
     if (!goggles) throw new Error("goggles disconnected");
@@ -662,18 +662,18 @@ class App {
     const trustedIds = new Set<string>();
     const noteTrust = async (release: GitHubRelease) => {
       const id = release.mod.meta.manifest.id;
-      if (!allowUnattested || await trustedMod(release.source, release.tag, id, release.digest)) trustedIds.add(id);
+      if (!allowUntrusted || await trustedMod(release.source, release.tag, id, release.digest)) trustedIds.add(id);
       return release;
     };
     const exact = async (source: Parameters<typeof downloadBrowserMod>[0], identity: { tag: string; sha256: string }) =>
-      noteTrust(await downloadBrowserMod(source, identity.tag, allowUnattested, { sha256: identity.sha256 }));
+      noteTrust(await downloadBrowserMod(source, identity.tag, allowUntrusted, { sha256: identity.sha256 }));
     const latest = async (source: Parameters<typeof downloadBrowserMod>[0],
       selection?: Pick<MarketplaceModSelection, "id"> & Partial<Pick<MarketplaceModSelection, "tag" | "sha256">>) => {
       if (!selection?.id) throw new Error(`Select a marketplace variant for ${source.url}.`);
       if (!selection.tag || !selection.sha256) throw new Error(`Select a marketplace version for ${selection.id}.`);
-      return noteTrust(await downloadSelectedMod({ source, ...selection, tag: selection.tag, sha256: selection.sha256 }, allowUnattested));
+      return noteTrust(await downloadSelectedMod({ source, ...selection, tag: selection.tag, sha256: selection.sha256 }, allowUntrusted));
     };
-    if (files.length && !allowUnattested) throw new Error("mod ZIPs require the Developer setting for untrusted mods");
+    if (files.length && !allowUntrusted) throw new Error("mod ZIPs require the Developer setting for untrusted mods");
     const local = [];
     for (const file of files) {
       if (file.size > device.limits.ram_bytes) throw new Error(`${file.name}: mod archive exceeds size limit`);
@@ -687,7 +687,7 @@ class App {
     }
     const readLocal = (mod: InstalledMod) => {
       if (!snapshot) throw new Error("installed snapshot unavailable");
-      if (!allowUnattested) throw new Error(`${mod.id}: untrusted mods require the Developer setting`);
+      if (!allowUntrusted) throw new Error(`${mod.id}: untrusted mods require the Developer setting`);
       return this.localRelease(snapshot, mod);
     };
     const prepared = await planMarketplace(platform, snapshot, selections, remove, this.fw?.version ?? null, exact, latest, local, readLocal);

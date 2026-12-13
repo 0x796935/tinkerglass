@@ -68,7 +68,7 @@ globalThis.fetch = async (input) => {
 };
 `);
     const root = fileURLToPath(new URL("../../..", import.meta.url));
-    const args = [join(root, "host/cli/src/main.ts"), "mod", "list", "--mod-proxy=https://proxy.example", "--json"];
+    const args = [join(root, "host/cli/src/main.ts"), "mod", "list", "--mod-proxy=https://proxy.example", "--allow-untrusted", "--json"];
     const catalog = { repos: [
       { url: mod.source.url, releases: [{ tag: mod.tag, releaseId: mod.releaseId, mods: { alpha: [{
         assetId: mod.assetId, sha256: mod.digest, size: mod.archive.length, manifest: mod.mod.meta.manifest,
@@ -105,6 +105,12 @@ globalThis.fetch = async (input) => {
       assert.equal(badSort.status, 1);
       assert.match(JSON.parse(badSort.stdout).error, /--sort must be downloads or stars/);
     }
+    const hidden = JSON.parse(execFileSync(process.execPath, args.filter((arg) => arg !== "--allow-untrusted"), { cwd: root, env, encoding: "utf8" }));
+    assert.deepEqual(hidden.mods, [], "mods without a trusted attestation are not listed by default");
+    const badTrust = spawnSync(process.execPath, [...args, "--trust=gold"], { cwd: root, env, encoding: "utf8" });
+    assert.match(JSON.parse(badTrust.stdout).error, /--trust must be provenance, org or maintainer/);
+    assert.deepEqual(JSON.parse(execFileSync(process.execPath, [...args, "--trust=org"], { cwd: root, env, encoding: "utf8" })).mods, []);
+    assert.match(text, /trust=none/);
     const invalid = spawnSync(process.execPath, [...args, "--proxy-dir=cache"], { cwd: root, env, encoding: "utf8" });
     assert.equal(invalid.status, 1);
     assert.match(JSON.parse(invalid.stdout).error, /require a local proxy/);
@@ -176,7 +182,7 @@ test("mod fetch selects an exact cached variant", async () => {
     const mod = await release("owner", "1.0.0", 1);
     const root = fileURLToPath(new URL("../../..", import.meta.url));
     const args = [join(root, "host/cli/src/main.ts"), "mod", "fetch", mod.source.url,
-      "--mod-proxy=https://proxy.example", "--allow-unattested", `--out=${join(dir, "out.zip")}`, "--json"];
+      "--mod-proxy=https://proxy.example", "--allow-untrusted", `--out=${join(dir, "out.zip")}`, "--json"];
     const env = fakeVariantProxy(dir, mod);
     const selection = ["--id=alpha", `--tag=${mod.tag}`, `--sha256=${mod.digest}`];
     const output = JSON.parse(execFileSync(process.execPath, [...args, ...selection], { cwd: root, env, encoding: "utf8" }));
@@ -210,7 +216,7 @@ test("authenticated asset redirects never forward the token to another host", as
         return new Response(null, { status: 302, headers: { location: "https://release-assets.githubusercontent.com/file" } });
       return new Response(mod.archive);
     };
-    const read = modReader({ cmd: "test", pos: [], flags: new Map(), json: false });
+    const read = modReader({ cmd: "test", pos: [], flags: new Map([["allow-untrusted", true as const]]), json: false });
     assert.equal((await read(mod.source)).digest, mod.digest);
     assert.equal(new Headers(calls[0].init?.headers).get("authorization"), "Bearer test-token");
     assert.equal(new Headers(calls[1].init?.headers).get("authorization"), "Bearer test-token");
@@ -236,6 +242,38 @@ test("authenticated asset redirects never forward the token to another host", as
     if (oldToken === undefined) delete process.env.TG_PROXY_TOKEN_GITHUB_COM;
     else process.env.TG_PROXY_TOKEN_GITHUB_COM = oldToken;
   }
+});
+
+test("direct GitHub reads refuse archives without a trusted attestation unless --allow-untrusted", async () => {
+  const mod = await release("owner", "1.0.0", 1);
+  const originalFetch = globalThis.fetch;
+  const calls: string[] = [];
+  try {
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url === `https://api.github.com/repos/${mod.source.owner}/${mod.source.repo}`)
+        return Response.json({ topics: ["tinkerglass-mod"] });
+      if (url.endsWith("/releases/latest")) return Response.json({
+        id: mod.releaseId, url: `https://api.github.com/repos/${mod.source.owner}/${mod.source.repo}/releases/${mod.releaseId}`,
+        tag_name: mod.tag, draft: false, prerelease: false,
+        assets: [{ id: mod.assetId, name: "tinkerglass-mod.zip", state: "uploaded",
+          size: mod.archive.length, digest: `sha256:${mod.digest}` }],
+      });
+      if (url.includes("/attestations/")) return Response.json({ attestations: [] });
+      return new Response(mod.archive);
+    };
+    const flags = (...names: string[]) => ({ cmd: "test", pos: [], flags: new Map(names.map((name) => [name, true as const])), json: false });
+    await assert.rejects(modReader(flags())(mod.source), /is not trusted \(no attestation stored\)/);
+    assert.deepEqual(calls.filter((url) => url.includes("/attestations/")).map((url) => url.replace(/sha256:.*/, "")), [
+      `https://api.github.com/repos/${mod.source.owner}/${mod.source.repo}/attestations/`,
+      "https://api.github.com/users/zuim/attestations/",
+      "https://api.github.com/users/stv0g/attestations/",
+    ]);
+    calls.length = 0;
+    assert.equal((await modReader(flags("allow-untrusted"))(mod.source)).digest, mod.digest);
+    assert.equal(calls.some((url) => url.includes("/attestations/")), false);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test("mod fetch explains missing repository topics in text and JSON", async () => {
@@ -271,14 +309,14 @@ test("mod fetch uses environment credentials and validates the release archive",
     const cache = join(dir, "cache");
     const output = join(dir, "out.zip");
     const args = [join(root, "host/cli/src/main.ts"), "mod", "fetch", mod.source.url,
-      `--proxy-dir=${cache}`, `--out=${output}`, "--allow-unattested", "--json"];
+      `--proxy-dir=${cache}`, `--out=${output}`, "--allow-untrusted", "--json"];
     const env = fakeGitHub(dir, [mod]);
     const stdout = execFileSync(process.execPath, args, { cwd: root, env, encoding: "utf8" });
     const result = JSON.parse(stdout) as { ok: boolean; sha256: string };
     assert.equal(result.ok, true);
     assert.equal(result.sha256, mod.digest);
     assert.deepEqual(new Uint8Array(readFileSync(join(dir, "out.zip"))), mod.archive);
-    assert.equal(readFileSync(join(dir, "calls"), "utf8").trim().split("\n").length, 4);
+    assert.equal(readFileSync(join(dir, "calls"), "utf8").trim().split("\n").length, 6, "release, repository, asset, and the repository and two maintainer attestation lookups");
     assert.deepEqual(new Uint8Array(readFileSync(join(cache, "sha256", mod.digest))), mod.archive);
     rmSync(output);
     const unavailable = spawnSync(process.execPath, args, { cwd: root, env: { ...env, FAKE_FAIL: "yes" }, encoding: "utf8" });
@@ -294,7 +332,7 @@ test("mod fetch uses environment credentials and validates the release archive",
       assert.equal(listing.repos[0].releases[0].mods.alpha[0].manifest.id, "alpha");
     } finally { await registry.close(); }
     const listed = JSON.parse(execFileSync(process.execPath, [
-      join(root, "host/cli/src/main.ts"), "mod", "list", `--proxy-dir=${cache}`, "--json",
+      join(root, "host/cli/src/main.ts"), "mod", "list", `--proxy-dir=${cache}`, "--allow-untrusted", "--json",
     ], { cwd: root, env, encoding: "utf8" }));
     assert.equal(listed.mods[0].source.url, mod.source.url);
     rmSync(join(cache, "sha256", mod.digest));
@@ -328,7 +366,7 @@ exit 1
 `);
     chmodSync(adb, 0o755);
     const preview = execFileSync(process.execPath, [
-      join(root, "host/cli/src/main.ts"), "mod", "plan", `--bundle=${bundle}`, mod.source.url, "--json",
+      join(root, "host/cli/src/main.ts"), "mod", "plan", `--bundle=${bundle}`, mod.source.url, "--allow-untrusted", "--json",
     ], { cwd: root, env: { ...env, ADB: adb }, encoding: "utf8" });
     const plan = JSON.parse(preview) as { ok: boolean; changes: { to: { identity: { sha256: string } } }[] };
     assert.equal(plan.ok, true);
@@ -381,7 +419,7 @@ exit 1
     chmodSync(adb, 0o755);
     const root = fileURLToPath(new URL("../../..", import.meta.url));
     const stdout = execFileSync(process.execPath, [
-      join(root, "host/cli/src/main.ts"), "mod", "plan", `--bundle=${bundle}`, mod.source.url, "--json",
+      join(root, "host/cli/src/main.ts"), "mod", "plan", `--bundle=${bundle}`, mod.source.url, "--allow-untrusted", "--json",
     ], { cwd: root, env: { ...env, ADB: adb }, encoding: "utf8" });
     const result = JSON.parse(stdout) as { ok: boolean; preview: boolean; confirm: string; changes: { action: string; to: { identity: { sha256: string } } }[] };
     assert.equal(result.ok, true);
@@ -391,7 +429,7 @@ exit 1
     assert.match(result.confirm, /^[0-9a-f]{64}$/);
     const selected = JSON.parse(execFileSync(process.execPath, [
       join(root, "host/cli/src/main.ts"), "mod", "plan", `--bundle=${bundle}`, mod.source.url,
-      "--mod-proxy=https://proxy.example", "--allow-unattested", "--id=alpha",
+      "--mod-proxy=https://proxy.example", "--allow-untrusted", "--id=alpha",
       `--tag=${mod.tag}`, `--sha256=${mod.digest}`, "--json",
     ], { cwd: root, env: { ...fakeVariantProxy(dir, mod), ADB: adb }, encoding: "utf8" }));
     assert.equal(selected.changes[0].to.identity.sha256, mod.digest);
@@ -408,7 +446,7 @@ exit 1
     assert.equal(temporary.bootStart, false);
     assert.notEqual(temporary.confirm, local.confirm);
     const wrongTarget = spawnSync(process.execPath, [
-      join(root, "host/cli/src/main.ts"), "mod", "apply", `--bundle=${bundle}`, localPath,
+      join(root, "host/cli/src/main.ts"), "mod", "apply", `--bundle=${bundle}`, "--allow-untrusted", localPath,
       "--temporary", `--confirm=${local.confirm}`, "--json",
     ], { cwd: root, env: { ...env, ADB: adb }, encoding: "utf8" });
     assert.equal(wrongTarget.status, 1);
@@ -416,24 +454,24 @@ exit 1
     const changedArchive = await release("owner", "1.1.0", 2);
     writeFileSync(localPath, changedArchive.archive);
     const stale = spawnSync(process.execPath, [
-      join(root, "host/cli/src/main.ts"), "mod", "apply", `--bundle=${bundle}`, localPath,
+      join(root, "host/cli/src/main.ts"), "mod", "apply", `--bundle=${bundle}`, "--allow-untrusted", localPath,
       `--confirm=${local.confirm}`, "--json",
     ], { cwd: root, env: { ...env, ADB: adb }, encoding: "utf8" });
     assert.equal(stale.status, 1);
     assert.match(JSON.parse(stale.stdout).error, /confirmation does not match/);
     const denied = spawnSync(process.execPath, [
-      join(root, "host/cli/src/main.ts"), "mod", "apply", `--bundle=${bundle}`, mod.source.url,
+      join(root, "host/cli/src/main.ts"), "mod", "apply", `--bundle=${bundle}`, "--allow-untrusted", mod.source.url,
       `--confirm=${"0".repeat(64)}`, "--json",
     ], { cwd: root, env: { ...env, ADB: adb }, encoding: "utf8" });
     assert.equal(denied.status, 1);
     assert.match(JSON.parse(denied.stdout).error, /confirmation does not match/);
     const cannotAsk = spawnSync(process.execPath, [
-      join(root, "host/cli/src/main.ts"), "mod", "apply", `--bundle=${bundle}`, mod.source.url, "--json",
+      join(root, "host/cli/src/main.ts"), "mod", "apply", `--bundle=${bundle}`, "--allow-untrusted", mod.source.url, "--json",
     ], { cwd: root, env: { ...env, ADB: adb }, encoding: "utf8", input: "y\n" });
     assert.equal(cannotAsk.status, 1);
     assert.match(JSON.parse(cannotAsk.stdout).error, /needs --confirm=<hash>.*or --yes/);
     const both = spawnSync(process.execPath, [
-      join(root, "host/cli/src/main.ts"), "mod", "apply", `--bundle=${bundle}`, mod.source.url,
+      join(root, "host/cli/src/main.ts"), "mod", "apply", `--bundle=${bundle}`, "--allow-untrusted", mod.source.url,
       `--confirm=${"0".repeat(64)}`, "--yes", "--json",
     ], { cwd: root, env: { ...env, ADB: adb }, encoding: "utf8" });
     assert.match(JSON.parse(both.stdout).error, /cannot be combined/);
@@ -491,7 +529,7 @@ exit 1
     const env = { ...ghEnv, ADB: adb, FAKE_INDEX: join(dir, "index"),
       FAKE_RELEASE: join(dir, "release.json"), FAKE_STATUS: join(dir, "status.json") };
     const stdout = execFileSync(process.execPath, [
-      command, "mod", "plan", `--bundle=${bundle}`, "--updates", "--json",
+      command, "mod", "plan", `--bundle=${bundle}`, "--updates", "--allow-untrusted", "--json",
     ], { cwd: root, env, encoding: "utf8" });
     const result = JSON.parse(stdout) as { ok: boolean; preview: boolean;
       changes: { action: string; to: { identity: { sha256: string } } }[] };
@@ -500,7 +538,7 @@ exit 1
     assert.equal(result.changes[0].action, "update");
     assert.equal(result.changes[0].to.identity.sha256, update.digest);
     const invalid = spawnSync(process.execPath, [
-      command, "mod", "plan", `--bundle=${bundle}`, "--updates", installed.source.url, "--json",
+      command, "mod", "plan", `--bundle=${bundle}`, "--updates", installed.source.url, "--allow-untrusted", "--json",
     ], { cwd: root, env, encoding: "utf8" });
     assert.equal(invalid.status, 1);
     assert.match(JSON.parse(invalid.stdout).error, /cannot be combined/);
@@ -509,7 +547,7 @@ exit 1
       mods: [{ id: "alpha", version: "1.0.0", kind: "mod" }],
     }));
     const changed = spawnSync(process.execPath, [
-      command, "mod", "apply", `--bundle=${bundle}`, "--updates",
+      command, "mod", "apply", `--bundle=${bundle}`, "--allow-untrusted", "--updates",
       `--confirm=${(JSON.parse(stdout) as { confirm: string }).confirm}`, "--json",
     ], { cwd: root, env, encoding: "utf8" });
     assert.equal(changed.status, 1);
@@ -519,12 +557,12 @@ exit 1
       mods: [{ id: "alpha", version: "1.0.0", kind: "mod" }],
     }));
     const ramPreview = spawnSync(process.execPath, [
-      command, "mod", "plan", `--bundle=${bundle}`, "--updates", "--json",
+      command, "mod", "plan", `--bundle=${bundle}`, "--updates", "--allow-untrusted", "--json",
     ], { cwd: root, env, encoding: "utf8" });
     assert.equal(ramPreview.status, 1);
     assert.match(JSON.parse(ramPreview.stdout).error, /end the temporary install/);
     const temporary = JSON.parse(execFileSync(process.execPath, [
-      command, "mod", "plan", `--bundle=${bundle}`, "--updates", "--temporary", "--json",
+      command, "mod", "plan", `--bundle=${bundle}`, "--updates", "--temporary", "--allow-untrusted", "--json",
     ], { cwd: root, env, encoding: "utf8" }));
     assert.equal(temporary.temporary, true);
     assert.equal(temporary.changes[0].to.identity.sha256, update.digest);

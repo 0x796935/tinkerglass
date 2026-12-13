@@ -3,12 +3,13 @@
   import type { Manifest } from "#core/mod/manifest.ts";
   import AuthorLinks from "./AuthorLinks.svelte";
   import type { ModSource } from "#core/mod/source.ts";
+  import type { ModTrust } from "#core/mod/trust.ts";
   import type { VersionOption } from "#web/mod-catalog.ts";
   import Icon, { type IconName } from "./Icon.svelte";
   import ModFacts from "./ModFacts.svelte";
   import VersionSelect from "./VersionSelect.svelte";
 
-  let { id, manifest, version, source, tag, versions = [], versionValue = "", onversion, stars = null, downloads = null, attestations = null, yanked, local = false, selected = false, disabled = false, onselect, detailHref, children }: {
+  let { id, manifest, version, source, tag, versions = [], versionValue = "", onversion, stars = null, downloads = null, attestations = null, trust, yanked, local = false, selected = false, disabled = false, onselect, detailHref, children }: {
     id: string;
     manifest?: Manifest;
     version?: string;
@@ -20,6 +21,7 @@
     stars?: number | null;
     downloads?: number | null;
     attestations?: number | null;
+    trust?: ModTrust;
     yanked?: string;
     local?: boolean;
     selected?: boolean;
@@ -53,7 +55,7 @@
     <p class="summary">{manifest.summary}</p>
     <div class="meta">
     <VersionSelect options={versions} value={versionValue} onchange={onversion} {disabled} />
-    <ModFacts {manifest} {source} {tag} {stars} {downloads} {attestations} />
+    <ModFacts {manifest} {source} {tag} {stars} {downloads} {attestations} {trust} />
     </div>
   {:else}
     <p class="small muted">Mod details unavailable in the current bundle.</p>

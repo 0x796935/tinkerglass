@@ -8,6 +8,7 @@
   import { listKnownMods, type CatalogMod, type KnownMod } from "#web/mod-proxy.ts";
   import { availableUpdates, catalogChoices, catalogReleases, compatibleManifest, filterMods, isInstalledRelease, modSelectionKey, modVariantKey, versionOptions, LOCAL_VERSION, type ListedMod } from "#web/mod-catalog.ts";
   import AvailableMod from "./AvailableMod.svelte";
+  import { TRUST_POLICY, type TrustFilter } from "#core/mod/trust.ts";
   import ErrorNote from "./ErrorNote.svelte";
   import Icon from "./Icon.svelte";
 
@@ -29,11 +30,11 @@
   let query = $state("");
   let origin = $state<"all" | "local" | "remote" | "installed" | "updates">("all");
   let status = $state<"all" | ModMaturity>("all");
-  let attested = $state<"all" | "yes" | "no">("all");
+  let trust = $state<TrustFilter>("all");
   let sort = $state<"name" | "stars" | "downloads" | "attestations" | "author">("name");
   let loadRevision = 0;
-  const permitted = $derived(mods.filter((mod) => app.allowUnattested || mod.trusted));
-  const choices = $derived(catalogChoices(mods, installed, app.allowUnattested, device.platform, firmwareVersion, browseAllWhenDisconnected, sdk));
+  const permitted = $derived(mods.filter((mod) => app.allowUntrusted || mod.trusted));
+  const choices = $derived(catalogChoices(mods, installed, app.allowUntrusted, device.platform, firmwareVersion, browseAllWhenDisconnected, sdk));
   const installedVariants = $derived(Object.fromEntries(choices.filter((mod) => isInstalledRelease(mod, installed))
     .map((mod) => [modSelectionKey(mod), modVariantKey(mod)])));
   function versionsFor(mod: KnownMod) {
@@ -45,13 +46,13 @@
     else onversion?.(mod);
   }
   const available = $derived.by<ListedMod[]>(() => {
-    const localMods = locals.filter((mod) => app.allowUnattested && !!mod.manifest && compatibleManifest(mod.manifest, device.platform, firmwareVersion, browseAllWhenDisconnected, sdk));
+    const localMods = locals.filter((mod) => app.allowUntrusted && !!mod.manifest && compatibleManifest(mod.manifest, device.platform, firmwareVersion, browseAllWhenDisconnected, sdk));
     const remote = !loading && !error ? catalogReleases(choices, { ...variants, ...installedVariants, ...selectedVariants }) : [];
     return [
       // a local checkout of a listed mod is one more version in that mod's dropdown
       ...localMods.filter((mod) => !remote.some((item) => item.id === mod.id))
         .map((mod): ListedMod => ({ kind: "local", mod })),
-      ...(app.allowUnattested && onselectInstalled ? installed.filter((mod) => !permitted.some((item) =>
+      ...(app.allowUntrusted && onselectInstalled ? installed.filter((mod) => !permitted.some((item) =>
         item.id === mod.id && item.source.url === mod.release?.identity.source &&
         item.tag === mod.release.identity.tag && item.sha256 === mod.release.identity.sha256))
         .map((mod): ListedMod => ({ kind: "installed", mod })) : []),
@@ -67,8 +68,8 @@
     : origin === "updates"
       ? available.filter((item) => { const previous = previousOf(item); return item.kind === "remote" && !!previous && availableUpdates(previous, versionsFor(item.mod)).length > 0; })
       : available);
-  const visible = $derived(filterMods(stateFiltered, query, origin === "installed" || origin === "updates" ? "all" : origin, status, sort, attested));
-  const filtered = $derived(!!query.trim() || origin !== "all" || status !== "all" || attested !== "all");
+  const visible = $derived(filterMods(stateFiltered, query, origin === "installed" || origin === "updates" ? "all" : origin, status, sort, "all", trust));
+  const filtered = $derived(!!query.trim() || origin !== "all" || status !== "all" || trust !== "all");
   function itemSelected(item: ListedMod): boolean {
     const id = item.mod.id;
     const other = (key: string | null) => selected.some((value) => value !== key && value.endsWith(`\0${id}`));
@@ -100,7 +101,7 @@
     }
   }
   const selectedCount = $derived(available.filter(itemSelected).length);
-  function resetFilters() { query = ""; origin = "all"; status = "all"; attested = "all"; }
+  function resetFilters() { query = ""; origin = "all"; status = "all"; trust = "all"; }
 
   async function load() {
     const current = ++loadRevision;
@@ -118,7 +119,7 @@
   $effect(() => { if (revision) void load(); });
 </script>
 
-<p class="small muted">By default, only mods with verified official build provenance are shown. Mods run with device privileges.</p>
+<p class="small muted">By default, only mods built in the {TRUST_POLICY.org} organization or trusted by maintainers are shown. Mods run with device privileges.</p>
 {#if browseAllWhenDisconnected && !firmwareVersion}<p class="small muted">Connect goggles to filter by firmware compatibility.</p>{/if}
 <div class="catalog-controls">
   <label>Search mods
@@ -136,9 +137,12 @@
       <option value="alpha">Alpha</option><option value="beta">Beta</option><option value="eol">End of life</option>
     </select>
   </label>
-  <label>Attestations
-    <select bind:value={attested}>
-      <option value="all">Any</option><option value="yes">Attested</option><option value="no">Not attested</option>
+  <label>Trust
+    <select bind:value={trust}>
+      <option value="all">Any</option>
+      <option value="provenance">Built by GitHub Actions</option>
+      <option value="org">Built by tinkerglass</option>
+      <option value="maintainer">Trusted by maintainers</option>
     </select>
   </label>
   <label>Sort by
@@ -194,6 +198,7 @@
           {@const isSelected = itemSelected(item)}
           <AvailableMod id={item.mod.id} manifest={item.mod.manifest} source={item.mod.source}
             tag={item.mod.tag} stars={item.mod.stars} downloads={item.mod.downloads} attestations={item.mod.attestations}
+            trust={item.mod.trust}
             versions={versionOptions(versionsFor(item.mod), (release) => isInstalledRelease({ ...item.mod, ...release }, installed), item.local)}
             versionValue={localSelected ? LOCAL_VERSION : modVariantKey(item.mod)}
             onversion={(variant) => {

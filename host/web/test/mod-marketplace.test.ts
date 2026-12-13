@@ -5,22 +5,30 @@ import { sha256Hex } from "../../core/src/bundle.ts";
 import { device } from "../../core/src/contract.ts";
 import { writeModRelease, type ModReleaseMeta } from "../../core/src/mod/release.ts";
 import { modSource } from "../../core/src/mod/source.ts";
-import { addBrowserRepository, downloadBrowserMod, downloadSelectedMod, listKnownMods, proxyUrl, trustedMod, verifiedBuildProvenance } from "../src/lib/mod-proxy.ts";
+import { addBrowserRepository, downloadBrowserMod, downloadSelectedMod, listKnownMods, proxyUrl, trustedMod, trustOf } from "../src/lib/mod-proxy.ts";
+import { assessBundle } from "../../core/src/mod/trust.ts";
 
-test("trust requires official source and verified provenance for the exact tag and digest", async () => {
+test("trust needs a verified attestation of this archive from the organization or a maintainer", async () => {
   const fixture = JSON.parse(readFileSync(new URL("../../core/test/fixtures/attestation-set.json", import.meta.url), "utf8"));
+  const bundle = fixture.bundles[0];
   const source = modSource("https://github.com/stv0g/tinkerglass-mod-doom");
-  assert.equal(await verifiedBuildProvenance(fixture.bundles[0], source, "v0.8.1", fixture.sha256), true);
-  assert.equal(await verifiedBuildProvenance(fixture.bundles[0], source, "v0.8.2", fixture.sha256), false);
-  assert.equal(await verifiedBuildProvenance(fixture.bundles[0], source, "v0.8.1", "0".repeat(64)), false);
-  assert.equal(await trustedMod(source, "v0.8.1", "doom", fixture.sha256), false);
-  assert.equal(await trustedMod(modSource("https://github.com/tinkerglass-org-evil/example"), "v0.8.1", "doom", fixture.sha256), false);
+  const roles = async (src: typeof source, tag: string, digest: string) => (await assessBundle(bundle, src, tag, digest)).roles;
+  assert.deepEqual(await roles(source, "v0.8.1", fixture.sha256), ["provenance", "maintainer"]);
+  assert.deepEqual(await roles(source, "v0.8.2", fixture.sha256), ["maintainer"], "provenance is for the exact tag");
+  assert.deepEqual(await roles(source, "v0.8.1", "0".repeat(64)), [], "and for the exact archive");
+  assert.deepEqual(await roles(modSource("https://github.com/other/example"), "v0.8.1", fixture.sha256), ["maintainer"],
+    "a maintainer's attestation vouches for another repository's archive");
   const original = globalThis.fetch;
   const location = Object.getOwnPropertyDescriptor(globalThis, "location");
   Object.defineProperty(globalThis, "location", { configurable: true, value: new URL("https://site.example") });
   try {
     globalThis.fetch = async () => Response.json({ bundles: fixture.bundles, githubIds: [null] });
-    assert.equal(await trustedMod(modSource("https://github.com/tinkerglass-org/example"), "v0.8.1", "doom", fixture.sha256), false);
+    assert.equal(await trustedMod(source, "v0.8.1", "doom", fixture.sha256), true);
+    assert.equal(await trustedMod(modSource("https://github.com/tinkerglass-org/example"), "v0.8.1", "doom", fixture.sha256), true);
+    await assert.rejects(trustedMod(source, "v0.8.1", "doom", "0".repeat(64)), /does not match the archive/);
+    globalThis.fetch = async () => Response.json({ bundles: [], githubIds: [] });
+    assert.equal(await trustedMod(source, "v0.8.1", "doom", fixture.sha256), false);
+    assert.equal((await trustOf(source, "v0.8.1", "doom", fixture.sha256, 0)).provenance, false, "no attestation count, no lookup");
   } finally {
     globalThis.fetch = original;
     if (location) Object.defineProperty(globalThis, "location", location);
@@ -127,7 +135,7 @@ test("add repository announces an exact tag and selects a verified variant", asy
     await assert.rejects(addBrowserRepository("https://github.com/OWNER/Example.git", [source], "1.0.1600"), /already selected/);
     await assert.rejects(addBrowserRepository(source, [], ""), /known firmware/);
     assert.equal(requests, 0);
-    await assert.rejects(addBrowserRepository(source, [], "1.0.1600"), /untrusted mods require the Developer setting/);
+    await assert.rejects(addBrowserRepository(source, [], "1.0.1600"), /is not trusted \(no attestation stored\)/);
     const added = await addBrowserRepository("https://github.com/OWNER/Example.git", [], "1.0.1600", device.sdk, true);
     assert.deepEqual(added.map(({ id, tag }) => [id, tag]), [["alpha", "v1.0.0"]]);
     await assert.rejects(addBrowserRepository(source, [], "1.0.1600", "2.0.0", true), /No non-yanked variants are compatible/);

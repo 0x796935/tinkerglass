@@ -28,7 +28,7 @@
     <div class="note warn" role="alert">
       <Icon name="shield" />
       <strong>Review third-party mods</strong>
-      <span>{warnings.untrusted.join(", ")} {warnings.untrusted.length === 1 ? "does" : "do"} not have verified official build provenance. Review their sources; mods run with device privileges.</span>
+      <span>{warnings.untrusted.join(", ")} {warnings.untrusted.length === 1 ? "does" : "do"} not come from the tinkerglass organization or a maintainer. Review their sources; mods run with device privileges.</span>
     </div>
   {/if}
   {#if prepared.changes.length}

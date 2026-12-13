@@ -54,7 +54,7 @@ test("a command in a new process (a new driver) reads the state before its first
 test("every key is acknowledged: a key that changes nothing on screen still moves the count", async () => {
   await withRig(async (_rig, d) => {
     const s = await d.open();
-    await d.press(["UP", "UP", "UP"]);   // the rail's top: nothing changes but the count
+    await d.press(["LEFT", "LEFT", "LEFT"]);   // already on the rail: nothing changes but the count
     assert.equal(d.state!.keys, s.keys + 3);
     assert.equal(d.state!.tab, 0);
   });

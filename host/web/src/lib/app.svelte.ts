@@ -709,7 +709,7 @@ class App {
     }
     const readLocal = (mod: InstalledMod) => {
       if (!snapshot) throw new Error("installed snapshot unavailable");
-      if (!allowUntrusted) throw new Error(`${mod.id}: untrusted mods require the Developer setting`);
+      if (!allowUntrusted && !localModIds.includes(mod.id)) throw new Error(`${mod.id}: untrusted mods require the Developer setting`);
       return this.localRelease(snapshot, mod);
     };
     const prepared = await planMarketplace(platform, snapshot, selections, remove, this.fw?.version ?? null, exact, latest, local, readLocal);

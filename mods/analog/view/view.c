@@ -383,6 +383,7 @@ static void field_end(uint64_t t_us) {
     }
     __atomic_store_n(&g_bad, clear ? 0 : g_bad + 1, __ATOMIC_RELAXED);
     __atomic_store_n(&g_good, clear ? g_good + 1 : 0, __ATOMIC_RELAXED);
+    if (clear) quickkey_set_video(1);
     g_fields++;
     g_synced += (unsigned)clear;
     __atomic_store_n(&g_follow, g_chase && (g_good >= 10 || (g_follow && g_bad < 30)), __ATOMIC_RELAXED);
@@ -658,7 +659,7 @@ static void status(int mhz) {
     none = g_fields >= 60 && (pct >= NOISE_ONLY || l < 60) ? none + 1 : 0;     /* the first second is for locking */
     if (none >= 2) video = 0;
     else if (ok * 4 > n) video = 1;     /* the noise alone goes up and down while the gain finds its place */
-    quickkey_set_video((ok * 2 > n) && video);
+    if (!video && !g_good) quickkey_set_video(0);
     snprintf(t, sizeof t, "state=viewing\nlink=%d\nvideo=%d\nnoise=%u\nsync=%u\nsignal_db=%d\nchannel=%s\nfreq_mhz=%d\nstandard=%s\n",
              ok * 2 > n, video, pct, n ? 100 * ok / n : 0, (int)lrint(20 * log10((peak < 1 ? 1 : peak) / 2047.0)) - g_gain - 30, g_name, mhz,
              D.out_h == 288 ? "PAL" : "NTSC");
@@ -701,6 +702,7 @@ static int g_set_read;                  /* atomic: g_set_next holds a reading no
 static void settings_fetch(void) {
     if (__atomic_load_n(&g_set_read, __ATOMIC_ACQUIRE)) return;
     settings_read(TG_PATH_CONFIG "/" SETTINGS_FILE, &g_set_next);
+    screen_set_back_lease(g_set_next.back_to_exit);
     __atomic_store_n(&g_set_read, 1, __ATOMIC_RELEASE);
 }
 
@@ -788,6 +790,7 @@ int main(int argc, char **argv) {
     fm_cvbs_init(&D, RADIO_RATE, 1);
     settings_apply(&set, &D.despike, &D.steady_black, &g_calm, &g_lowpass, &D.flywheel, &g_hold_lost);
     quickkey_set_back_exit(set.back_to_exit);
+    screen_set_back_lease(set.back_to_exit);
     if (screen_open(PIC_W, PIC_H, still_wanted) < 0) goto out;
     show_black();
     int h, v;

@@ -332,15 +332,11 @@
   });
 </script>
 
-<p class="muted">
-  Every mod lives in its own repository. Click on their titles for details and
-  manifest.
+<p class="small muted">
+  Every mod lives in its own repository; open a title for details and manifest. By default, only mods built in the
+  {TRUST_POLICY.org} organization or trusted by maintainers are shown.
 </p>
-<p class="muted">
-  By default, only mods built in the {TRUST_POLICY.org} organization or trusted by
-  maintainers are shown. Mods run with device privileges.
-</p>
-{#if browseAllWhenDisconnected && !firmwareVersion}<p class="muted">
+{#if browseAllWhenDisconnected && !firmwareVersion}<p class="small muted">
     Connect goggles to filter by firmware compatibility.
   </p>{/if}
 <div class="catalog-controls">
@@ -613,6 +609,21 @@
   .catalog-controls select {
     width: 100%;
     min-width: 0;
+  }
+  .catalog-controls select {
+    box-sizing: border-box;
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    font: inherit;
+    font-weight: 400;
+  }
+  @media (min-width: 701px) {
+    .catalog-controls input,
+    .catalog-controls select {
+      height: 41px;
+    }
   }
   .catalog-controls input {
     font: inherit;

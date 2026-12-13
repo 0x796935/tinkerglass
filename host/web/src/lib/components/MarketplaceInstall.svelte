@@ -100,21 +100,20 @@
 
 <div class="install-page">
   <header class="card intro">
-    <span class="eyebrow">Mod marketplace</span>
     <h2>Install mods</h2>
-    <p class="muted">Choose mods, then preview your changes before installing or trying them.</p>
+    <p class="muted">Choose mods, preview the changes, then install or try them.</p>
     {#if !app.status?.installed}<ExperimentalWarning />{/if}
     {#if app.legacy?.running}
       <p class="note warn" role="alert">natartos is running. Restart the goggles before installing.</p>
     {:else if app.legacy?.present}
       <p class="note plain">Installing replaces natartos. A temporary install leaves it alone.</p>
     {/if}
-    <p class="small muted">Mods run with device privileges. Check each repository or ZIP before installing. Settings and data are preserved.</p>
+    <p class="small muted">Mods run with device privileges: check each repository or ZIP before installing. Settings and data are preserved.</p>
   </header>
 
   <section class="section" aria-labelledby="marketplace-heading">
     <div class="section-heading">
-      <div><h3 id="marketplace-heading">Available mods</h3><p class="small muted">Browse available mods or add your own.</p></div>
+      <h3 id="marketplace-heading">Available mods</h3>
     </div>
     {#if installed.some(isLegacyMod)}
       <p class="note info">Some installed mods predate the marketplace. Each one is selected with the release of the same mod and will be migrated to it; unselect a mod to remove it instead.</p>
@@ -191,7 +190,7 @@
   .install-page, .section { display: grid; gap: 18px; min-width: 0; }
   .intro, .options { gap: 14px; }
   .section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-  .section-heading p, .options h3 + p { margin-top: 5px; }
+  .options h3 + p { margin-top: 5px; }
   .heading { display: grid; gap: 6px; }
   .heading p { margin: 0; }
   .source-input { display: grid; gap: 6px; min-width: 0; font-weight: 620; }

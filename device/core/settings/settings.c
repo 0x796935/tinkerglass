@@ -1135,16 +1135,16 @@ static int log_detail(tg_ui *ui, const frame_t *f, int row) {
 }
 
 /* The filter pills lie in a row: Left and Right walk it (Left on the first returns to the rail),
- * Down goes to the lines, and Up from the lines comes back to the pill last used. */
+ * Down goes to the first line, Up wraps to the last line, and leaving the lines returns to the pill last used. */
 static int pills_key(console_t *c, const frame_t *f, int key) {
     int *sel = &c->sel[TAB_LOGS], n = log_pills();
     if (key == TG_UI_LEFT && *sel == 0) { c->content = 0; return 1; }
     if (key == TG_UI_LEFT) *sel -= 1;
     else if (key == TG_UI_RIGHT && *sel + 1 < n) *sel += 1;
-    else if (key == TG_UI_DOWN) {
-        int to = tg_ui_move(f->it, f->n, n - 1, 1);
+    else if (key == TG_UI_DOWN || key == TG_UI_UP) {
+        int to = tg_ui_move(f->it, f->n, key == TG_UI_DOWN ? n - 1 : 0, key == TG_UI_DOWN ? 1 : -1);
         if (to >= n) { c->pill = *sel; *sel = to; }
-    } else if (key != TG_UI_UP && key != TG_UI_RIGHT) return 0;
+    } else if (key != TG_UI_RIGHT) return 0;
     return 1;
 }
 
@@ -1172,8 +1172,8 @@ static int handle_key(tg_ui *ui, console_t *c, const frame_t *f, int key) {
     if (key == TG_UI_EXIT) return 1;
     if (!c->content) {
         int was = c->tab;
-        if (key == TG_UI_UP && c->tab > 0) c->tab--;
-        if (key == TG_UI_DOWN && c->tab + 1 < NTABS) c->tab++;
+        if (key == TG_UI_UP) c->tab = (c->tab - 1 + NTABS) % NTABS;
+        if (key == TG_UI_DOWN) c->tab = (c->tab + 1) % NTABS;
         if (c->tab != was && g_jump.ino) { g_jump.ino = 0; g_view_dirty = 1; }
         if ((key == TG_UI_RIGHT || key == TG_UI_OK) && tg_ui_move(f->it, f->n, 0, 0) >= 0) {
             c->content = 1;

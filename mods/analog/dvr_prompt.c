@@ -323,7 +323,10 @@ int main(int argc, char **argv)
     }
 
     tg_ui *ui = tg_ui_open_popup_at("analog", BAR_X, BAR_Y, BAR_W, BAR_H);
-    if (!ui) return 1;
+    if (!ui) {
+        if (!manual) send_cmd("retry");
+        return 1;
+    }
     tg_ui_key_sounds(ui);
 
     int focus = default_focus(&s);

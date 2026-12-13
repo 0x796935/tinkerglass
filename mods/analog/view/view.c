@@ -291,6 +291,9 @@ static void dvr_poll_cmd(void) {
                 __atomic_store_n(&DVR.replaying, 0, __ATOMIC_RELEASE);
                 wake = 1;
             }
+        } else if (!strncmp(line, "retry", 5)) {
+            if (DVR.ring) dvr_ring_clear_suggested(DVR.ring);
+            DVR.suggest_retry_us = now_us() + 500000u;
         }
     }
     pthread_mutex_unlock(&DVR.mu);
@@ -315,7 +318,12 @@ static void dvr_record_field(const field_t *f) {
             launch = 1;
     }
     pthread_mutex_unlock(&DVR.mu);
-    if (launch) later_call(LATER_DVR, dvr_launch_cb);
+    if (launch && !later_call(LATER_DVR, dvr_launch_cb)) {
+        pthread_mutex_lock(&DVR.mu);
+        if (DVR.ring) dvr_ring_clear_suggested(DVR.ring);
+        DVR.suggest_retry_us = now_us() + 500000u;
+        pthread_mutex_unlock(&DVR.mu);
+    }
 }
 
 static void dvr_render_step(scaler_t *s) {

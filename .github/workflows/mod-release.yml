@@ -52,9 +52,13 @@ jobs:
           import { validateManifest } from './host/core/src/mod/manifest.ts';
           const mod = validateManifest(JSON.parse(readFileSync('../mod/mod.json', 'utf8')));
           if (mod.schema !== 3) throw new Error('external mods require manifest schema 3');
-          if (prerelease(mod.version) || process.env.GITHUB_REF_TYPE !== 'tag' ||
-              process.env.GITHUB_REF_NAME !== `v${mod.version}`)
-            throw new Error('release tag must be v followed by the mod version');
+          if (process.env.GITHUB_REF_TYPE !== 'tag')
+            throw new Error(`releases are built from a tag, but this run is on ${process.env.GITHUB_REF_TYPE} ${process.env.GITHUB_REF_NAME}`);
+          if (prerelease(mod.version))
+            throw new Error(`version ${mod.version} in mod.json is a prerelease; releases need a plain version such as 1.2.3`);
+          if (process.env.GITHUB_REF_NAME !== `v${mod.version}`)
+            throw new Error(`tag ${process.env.GITHUB_REF_NAME} does not match version ${mod.version} in mod.json: ` +
+              `tag the release v${mod.version}, or change "version" in mod.json to match the tag`);
           appendFileSync(process.env.GITHUB_OUTPUT, `id=${mod.id}\npanel=${!!mod.web?.panel}\n`);
           NODE
         id: mod

@@ -37,7 +37,7 @@ test("release workflow validates a mod and announces its tag on the proxy route"
         cwd: platform, env: { ...env, GITHUB_REF_NAME: tag }, encoding: "utf8",
       });
       assert.notEqual(invalid.status, 0);
-      assert.match(invalid.stderr, /release tag must be v followed by the mod version/);
+      assert.match(invalid.stderr, new RegExp(`tag ${tag.replace(/\./g, "\\.")} does not match version 1\\.0\\.0 in mod\\.json: tag the release v1\\.0\\.0`));
     }
     const curl = join(bin, "curl");
     writeFileSync(curl, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$CALLS\"\n");

@@ -334,13 +334,18 @@ static int selectable(const tg_ui_item *it) {
            it->kind != TG_ITEM_ROW && it->kind != TG_ITEM_NOTE;
 }
 
-/* the next selectable row in dir; it stops at the ends (no wrap) */
+/* the next selectable row in dir, wrapping around at the ends */
 int tg_ui_move(const tg_ui_item *items, int n, int sel, int dir) {
     if (n <= 0) return -1;
     if (sel < 0) sel = 0;
     if (sel >= n) sel = n - 1;
     if (dir) {
-        for (int i = sel + dir; i >= 0 && i < n; i += dir) if (selectable(&items[i])) return i;
+        int step = dir > 0 ? 1 : -1;
+        for (int k = 1; k <= n; k++) {
+            int i = (sel + k * step + n) % n;
+            if (selectable(&items[i])) return i;
+        }
+        return -1;
     }
     for (int i = sel; i < n; i++) if (selectable(&items[i])) return i;
     for (int i = sel - 1; i >= 0; i--) if (selectable(&items[i])) return i;
@@ -1215,8 +1220,8 @@ int tg_ui_dropdown(tg_ui *ui, const char *title, const char *const *options, int
         ui_state_dropdown(ui, title, options, n, current, sel);
         tg_ui_present(ui);
         int k = tg_ui_key(ui, -1);
-        if (k == TG_UI_UP && sel > 0) sel--;
-        else if (k == TG_UI_DOWN && sel + 1 < n) sel++;
+        if (k == TG_UI_UP) sel = (sel - 1 + n) % n;
+        else if (k == TG_UI_DOWN) sel = (sel + 1) % n;
         else if (k == TG_UI_OK || k == TG_UI_RIGHT || k == TG_UI_BACK || k == TG_UI_LEFT || k == TG_UI_EXIT) {
             free(base);
             ui_state_modal_end(ui);

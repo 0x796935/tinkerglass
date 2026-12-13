@@ -211,16 +211,26 @@ const many = validateManifest({
   config: { pick: { type: "enum", label: "Pick", default: "one", options: ["one", "two", "three", "four", "five", "six", "seven", "eight"], live: true } },
 });
 
-test("a long choice list stops at its ends and Back cancels", () => {
+test("a long choice list wraps at its ends and Back cancels", () => {
   const r = root(undefined, bundle(many));
-  run(r, `${RAIL},OK,OK,UP,DOWN,OK,BACK,BACK`);
-  assert.equal(conf(r, "many"), "pick=two\n");
+  run(r, `${RAIL},OK,OK,UP,OK,BACK,BACK`);
+  assert.equal(conf(r, "many"), "pick=eight\n", "Up at the first option wraps to the last");
   const r2 = root(undefined, bundle(many));
   run(r2, `${RAIL},OK,OK,BACK,BACK,BACK`);
   assert.ok(!existsSync(join(r2, "data/tinkerglass/config/many.conf")), "Back leaves it unsaved");
   const r3 = root(undefined, bundle(many));
-  run(r3, `${RAIL},OK,OK,${Array(10).fill("DOWN").join(",")},OK,EXIT`);
-  assert.equal(conf(r3, "many"), "pick=eight\n");
+  run(r3, `${RAIL},OK,OK,${Array(8).fill("DOWN").join(",")},DOWN,OK,EXIT`);
+  assert.equal(conf(r3, "many"), "pick=two\n", "Down past the last option wraps to the first");
+  const ten = validateManifest({
+    ...many,
+    config: { pick: { type: "enum", label: "Pick", default: "o1", options: ["o1", "o2", "o3", "o4", "o5", "o6", "o7", "o8", "o9", "o10"], live: true } },
+  });
+  const r4 = root(undefined, bundle(ten));
+  run(r4, `${RAIL},OK,OK,UP,OK,EXIT`);
+  assert.equal(conf(r4, "many"), "pick=o10\n", "wrapping past the 8-row window reaches the last option");
+  const r5 = root(undefined, bundle(ten));
+  run(r5, `${RAIL},OK,OK,UP,DOWN,DOWN,OK,EXIT`);
+  assert.equal(conf(r5, "many"), "pick=o2\n", "Down from the wrapped bottom returns to the top");
 });
 
 test("the popup goes to core.display, which also answers screenshots", () => {
@@ -777,17 +787,47 @@ test("a reload that cannot be requested at closing withdraws the apps handed on 
     "no request left for a later, unrelated reload");
 });
 
-test("keys: the rail and the content stop at their ends; Right or OK enters, Left or Back leaves, Back on the rail closes", () => {
+test("keys: the rail and the content wrap at their ends; Right or OK enters, Left or Back leaves, Back on the rail closes", () => {
   const r = withMenu();
-  assert.deepEqual(screens(r, "UP,DOWN,DOWN,DOWN,DOWN,BACK").map((s) => s.title),
-    ["Home", "Home", "Mods", "Logs", "System", "System"], "no wrap at either end");
+  assert.deepEqual(screens(r, "UP,DOWN,DOWN,DOWN,DOWN,DOWN,BACK").map((s) => s.title),
+    ["Home", "System", "Home", "Mods", "Logs", "System", "Home"], "wraps at both ends of the rail");
   assert.equal(last(r, `${MODS_LIST},LEFT,DOWN,BACK`).title, "Logs", "Left returns to the rail");
   assert.equal(last(r, `${MODS_LIST},BACK,DOWN,BACK`).title, "Logs", "Back in the content returns to the rail");
-  const s = last(r, `${MODS_LIST},UP,UP`);
-  assert.equal(s.items.find((i) => i.sel)?.label, "Background", "Up at the first row stays there");
+  const s = last(r, `${MODS_LIST},UP`);
+  assert.equal(s.items.find((i) => i.sel)?.label, "Stream", "Up at the first row wraps to the last");
   const down = last(r, `${MODS_LIST},DOWN,DOWN,DOWN`);
-  assert.equal(down.items.find((i) => i.sel)?.label, "Stream", "Down at the last row stays there");
+  assert.equal(down.items.find((i) => i.sel)?.label, "Background", "Down at the last row wraps to the first");
   assert.equal(last(r, "BACK,OK").title, "Home", "Back on the rail closes: the OK after it is never read");
+});
+
+test("wrap-around works in System, Home errors, mod pages (skipping non-selectable rows), and single-item lists", () => {
+  const r = withMenu();
+  // System: Reboot <-> Turn off permanently, skipping TINKERGLASS header
+  assert.equal(last(r, `${SYSTEM},UP`).items.find((i) => i.sel)?.label, "Turn off permanently");
+  assert.equal(last(r, `${SYSTEM},UP,DOWN`).items.find((i) => i.sel)?.label, "Reboot");
+  // Home recent errors: two alerts wrap between each other
+  writeFileSync(join(r, "data/tinkerglass/log/tinkerglass.log"),
+    "2026-12-06T05:30:02.000Z E menu[9] first error\n2026-12-06T05:30:05.000Z E settings[9] second error\n");
+  assert.equal(last(r, "RIGHT,UP").items.find((i) => i.sel)?.label, "menu  ·  first error");
+  assert.equal(last(r, "RIGHT,DOWN,DOWN").items.find((i) => i.sel)?.label, "settings  ·  second error");
+  // Stream page has [TOGGLE Stream, HERO Status, SLIDER Bitrate]: wraps skipping HERO
+  assert.equal(last(r, `${STREAM},OK,UP`).items.find((i) => i.sel)?.label, "Bitrate");
+  assert.equal(last(r, `${STREAM},OK,UP,DOWN`).items.find((i) => i.sel)?.label, "Stream");
+  // Background page has [CHOICE Background, CHOICE Screensaver, BAR No unsaved changes]: wraps across Apply bar
+  assert.equal(last(r, `${MODS_LIST},OK,UP`).items.find((i) => i.sel)?.label, "No unsaved changes");
+  assert.equal(last(r, `${MODS_LIST},OK,UP,DOWN`).items.find((i) => i.sel)?.label, "Background");
+  // Scrollable mod page (12 fields): Up from first wraps to last, Down wraps back to first
+  const twelve = validateManifest({
+    schema: 2, id: "twelve", name: "Twelve", version: "1", summary: "s", build: { preload: { src: ["t.c"] } },
+    config: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`on${i}`, { type: "bool", label: `Switch ${i}`, default: false, live: true }])),
+  });
+  const r12 = root(undefined, bundle(twelve));
+  assert.equal(last(r12, `${RAIL},OK,UP`).items.find((i) => i.sel)?.label, "Switch 11");
+  assert.equal(last(r12, `${RAIL},OK,UP,DOWN`).items.find((i) => i.sel)?.label, "Switch 0");
+  // Single-item Mods list stays on that item safely
+  const r1 = root(undefined, bundle(tones));
+  assert.equal(last(r1, `${RAIL},UP`).items.find((i) => i.sel)?.label, "Tones");
+  assert.equal(last(r1, `${RAIL},DOWN`).items.find((i) => i.sel)?.label, "Tones");
 });
 
 test("a category with nothing to select is not entered: Home without errors, an empty Mods", () => {
@@ -908,11 +948,11 @@ test("the rail's mark is the SVG's: two lenses, the front one with a dot, a teal
 test("the rail previews a category while it has the keys, and Right opens it", () => {
   const r = withMenu();
   const dir = mkdtempSync(join(TMP, "frames-"));
-  run(r, "UP,DOWN,DOWN,BACK", join(dir, "f-%02d.ppm"));
-  // f-2 is the rail on Home, f-3 the rail on Mods: the title follows the rail
+  run(r, "DOWN,DOWN,BACK", join(dir, "f-%02d.ppm"));
+  // f-1 is the rail on Home, f-2 the rail on Mods: the title follows the rail
   const TITLE = [0xe8, 0xf1, 0xf1];
-  const home = count(join(dir, "f-02.ppm"), 690, 130, 1300, 205, TITLE);
-  const apps = count(join(dir, "f-03.ppm"), 690, 130, 1300, 205, TITLE);
+  const home = count(join(dir, "f-01.ppm"), 690, 130, 1300, 205, TITLE);
+  const apps = count(join(dir, "f-02.ppm"), 690, 130, 1300, 205, TITLE);
   assert.notEqual(home, apps, "the title follows the rail");
   assert.ok(home > 100 && apps > 100);
 });
@@ -958,7 +998,7 @@ test("Logs filters: level steps, the mod filter lists the components, sources sw
   assert.deepEqual([away.title, away.content], ["System", false], "Left on the first filter returns to the rail");
 });
 
-test("Logs keys: Left and Right walk the filters, Down enters the lines, Up returns to the filter last used", () => {
+test("Logs keys: Left and Right walk the filters, Down enters the lines, Up wraps to the last line and leaving returns to the filter last used", () => {
   const r = withMenu();
   writeFileSync(join(r, "data/tinkerglass/log/tinkerglass.log"), APP_LOG);
   const filter = (keys: string) => last(r, `${LOGS},${keys}`).items.findIndex((i) => i.sel);
@@ -967,14 +1007,17 @@ test("Logs keys: Left and Right walk the filters, Down enters the lines, Up retu
   assert.equal(filter("RIGHT,RIGHT"), 2, "the mod");
   assert.equal(filter("RIGHT,RIGHT,RIGHT"), 2, "Right stops at the last");
   assert.equal(filter("RIGHT,RIGHT,LEFT"), 1);
-  assert.equal(filter("UP"), 0, "Up on a filter stays");
   const first = filter("DOWN");
   assert.ok(first > 2, "Down goes to the lines");
+  const bottom = filter("UP");
+  assert.ok(bottom > first, "Up on a filter wraps to the last line");
+  assert.equal(filter("RIGHT,UP,DOWN"), 1, "Down from the last line wraps back to the filter last used");
   assert.equal(filter("RIGHT,DOWN,UP"), 1, "Up comes back to the level");
   assert.equal(filter("RIGHT,RIGHT,DOWN,DOWN,UP,UP"), 2, "from the second line, through the first, to the mod");
   assert.equal(filter("RIGHT,DOWN,RIGHT"), first, "Right on a line does nothing");
   rmSync(join(r, "data/tinkerglass/log/tinkerglass.log"));
   assert.equal(filter("RIGHT,DOWN"), 1, "no lines: Down stays on the filter");
+  assert.equal(filter("RIGHT,UP"), 1, "no lines: Up stays on the filter");
 });
 
 test("Logs: OK on a line shows it in full, wrapped; OK or Back closes it and the console stays in Logs", () => {

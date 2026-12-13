@@ -10,7 +10,7 @@ export function panelHeight(event: MessageEvent<unknown>, source: Window | null)
 }
 
 export function panelDocument(html: string, css: string): string {
-  const styles = JSON.stringify(`${css}\nhtml { scrollbar-gutter: auto; }\nbody { background: transparent; display: flow-root; }`)
+  const styles = JSON.stringify(`${css}\nhtml { scrollbar-gutter: auto; overflow: hidden; }\nbody { background: transparent; display: flow-root; }`)
     .replace(/</g, "\\u003c");
   const script = `<script>
 document.addEventListener("DOMContentLoaded", () => {
@@ -18,7 +18,13 @@ document.addEventListener("DOMContentLoaded", () => {
   style.textContent = ${styles};
   document.head.append(style);
   const body = document.body;
-  const report = () => parent.postMessage({ type: "${HEIGHT_MESSAGE}", height: Math.ceil(Math.max(body.scrollHeight, body.getBoundingClientRect().height)) }, "*");
+  let last = -1;
+  const report = () => {
+    const height = Math.ceil(Math.max(body.scrollHeight, body.getBoundingClientRect().height));
+    if (height === last) return;
+    last = height;
+    parent.postMessage({ type: "${HEIGHT_MESSAGE}", height }, "*");
+  };
   new ResizeObserver(report).observe(body);
   window.addEventListener("load", report);
   report();

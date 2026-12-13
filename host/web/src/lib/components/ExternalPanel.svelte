@@ -23,6 +23,7 @@
   let error = $state("");
   let loading = $state(false);
   let height = $state(480);
+  let measured = $state(false);
   let restartConfirm = $state(false);
   let restartDecision: ((approved: boolean) => void) | null = null;
   let host: PanelHost | null = null;
@@ -50,6 +51,7 @@
     restartConfirm = false;
     html = null;
     height = 480;
+    measured = false;
     release = null;
     initialized = false;
     const old = host;
@@ -253,7 +255,9 @@
   onMount(() => {
     const resize = (event: MessageEvent<unknown>) => {
       const next = panelHeight(event, frame?.contentWindow ?? null);
-      if (next !== null) height = next;
+      if (next === null) return;
+      height = next;
+      measured = true;
     };
     window.addEventListener("message", resize);
     if (import.meta.hot) import.meta.hot.on("tg:panel-changed", panelChanged);
@@ -268,10 +272,11 @@
 </script>
 
 <div class="stack tight">
-  {#if loading}
+  {#if loading || (html !== null && !measured)}
     <p class="small muted" role="status">Loading panel…</p>
-  {:else if html !== null}
-    <iframe bind:this={frame} title="{mod.id} panel" sandbox="allow-scripts" allow="display-capture"
+  {/if}
+  {#if !loading && html !== null}
+    <iframe bind:this={frame} class:pending={!measured} title="{mod.id} panel" sandbox="allow-scripts" allow="display-capture"
       srcdoc={html} onload={loaded} style:height="{height}px"></iframe>
   {/if}
   {#if restartConfirm}
@@ -288,7 +293,9 @@
 </div>
 
 <style>
-  .tight { gap: 8px; }
+  .tight { gap: 8px; position: relative; }
   iframe { width: 100%; border: 0; display: block; }
+  /* laid out at a realistic size but out of flow until the first height arrives, so the page doesn't jump */
+  iframe.pending { position: absolute; visibility: hidden; pointer-events: none; }
   .confirm { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-sm); }
 </style>

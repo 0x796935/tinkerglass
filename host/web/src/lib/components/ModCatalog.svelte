@@ -8,8 +8,9 @@
   import { listKnownMods, type CatalogMod, type KnownMod } from "#web/mod-proxy.ts";
   import { availableUpdates, catalogChoices, catalogReleases, compatibleManifest, filterMods, isInstalledRelease, modSelectionKey, modVariantKey, versionOptions, LOCAL_VERSION, type ListedMod } from "#web/mod-catalog.ts";
   import AvailableMod from "./AvailableMod.svelte";
-  import { TRUST_POLICY, type TrustFilter } from "#core/mod/trust.ts";
+  import { TRUST_POLICY, type TrustRole } from "#core/mod/trust.ts";
   import ErrorNote from "./ErrorNote.svelte";
+  import MultiSelect from "./MultiSelect.svelte";
   import Icon from "./Icon.svelte";
 
   type LocalMod = { id: string; directory: string; manifest?: Manifest };
@@ -28,9 +29,10 @@
   let loading = $state(true);
   let error = $state("");
   let query = $state("");
-  let origin = $state<"all" | "local" | "remote" | "installed" | "updates">("all");
-  let status = $state<"all" | ModMaturity>("all");
-  let trust = $state<TrustFilter>("all");
+  // each filter is the set of checked values; none checked means no restriction
+  let origin = $state<("local" | "remote" | "installed" | "updates")[]>([]);
+  let status = $state<ModMaturity[]>([]);
+  let trust = $state<TrustRole[]>([]);
   let sort = $state<"name" | "stars" | "downloads" | "attestations" | "author">("name");
   let loadRevision = 0;
   const permitted = $derived(mods.filter((mod) => app.allowUntrusted || mod.trusted));
@@ -63,13 +65,20 @@
     return item.kind === "remote"
       ? installed.find((mod) => mod.id === item.mod.id && mod.release?.identity.source === item.mod.source.url) : undefined;
   }
-  const stateFiltered = $derived(origin === "installed"
-    ? available.filter((item) => item.kind === "installed" || !!previousOf(item) || item.kind === "local" && installed.some((mod) => mod.id === item.mod.id))
-    : origin === "updates"
-      ? available.filter((item) => { const previous = previousOf(item); return item.kind === "remote" && !!previous && availableUpdates(previous, versionsFor(item.mod)).length > 0; })
-      : available);
-  const visible = $derived(filterMods(stateFiltered, query, origin === "installed" || origin === "updates" ? "all" : origin, status, sort, "all", trust));
-  const filtered = $derived(!!query.trim() || origin !== "all" || status !== "all" || trust !== "all");
+  function matchesState(item: ListedMod, state: "installed" | "updates"): boolean {
+    if (state === "installed")
+      return item.kind === "installed" || !!previousOf(item) || item.kind === "local" && installed.some((mod) => mod.id === item.mod.id);
+    const previous = previousOf(item);
+    return item.kind === "remote" && !!previous && availableUpdates(previous, versionsFor(item.mod)).length > 0;
+  }
+  const stateFiltered = $derived.by(() => {
+    if (!origin.length) return available;
+    const bySource = new Set(filterMods(available, "", origin.filter((value) => value === "local" || value === "remote"), "all", "name"));
+    const states = origin.filter((value) => value === "installed" || value === "updates");
+    return available.filter((item) => bySource.has(item) || states.some((state) => matchesState(item, state)));
+  });
+  const visible = $derived(filterMods(stateFiltered, query, "all", status, sort, "all", trust));
+  const filtered = $derived(!!query.trim() || origin.length > 0 || status.length > 0 || trust.length > 0);
   function itemSelected(item: ListedMod): boolean {
     const id = item.mod.id;
     const other = (key: string | null) => selected.some((value) => value !== key && value.endsWith(`\0${id}`));
@@ -101,7 +110,7 @@
     }
   }
   const selectedCount = $derived(available.filter(itemSelected).length);
-  function resetFilters() { query = ""; origin = "all"; status = "all"; trust = "all"; }
+  function resetFilters() { query = ""; origin = []; status = []; trust = []; }
 
   async function load() {
     const current = ++loadRevision;
@@ -125,26 +134,15 @@
   <label>Search mods
     <input type="search" bind:value={query} placeholder="Name, author, description…" />
   </label>
-  <label>Source
-    <select bind:value={origin}>
-      <option value="all">All sources</option><option value="local">Local</option><option value="remote">Remote</option>
-      <option value="installed">Installed</option><option value="updates">Update available</option>
-    </select>
-  </label>
-  <label>Stability
-    <select bind:value={status}>
-      <option value="all">All mods</option><option value="stable">Stable</option>
-      <option value="alpha">Alpha</option><option value="beta">Beta</option><option value="eol">End of life</option>
-    </select>
-  </label>
-  <label>Trust
-    <select bind:value={trust}>
-      <option value="all">Any</option>
-      <option value="provenance">Built by GitHub Actions</option>
-      <option value="org">Built by tinkerglass</option>
-      <option value="maintainer">Trusted by maintainers</option>
-    </select>
-  </label>
+  <MultiSelect label="Source" placeholder="All sources" bind:selected={origin} options={[
+    { value: "local", label: "Local" }, { value: "remote", label: "Remote" },
+    { value: "installed", label: "Installed" }, { value: "updates", label: "Update available" }]} />
+  <MultiSelect label="Stability" placeholder="All mods" bind:selected={status} options={[
+    { value: "stable", label: "Stable" }, { value: "alpha", label: "Alpha" },
+    { value: "beta", label: "Beta" }, { value: "eol", label: "End of life" }]} />
+  <MultiSelect label="Trust" placeholder="Any" bind:selected={trust} options={[
+    { value: "provenance", label: "Built by GitHub Actions" }, { value: "org", label: "Built by tinkerglass" },
+    { value: "maintainer", label: "Trusted by maintainers" }]} />
   <label>Sort by
     <select bind:value={sort}>
       <option value="name">Name</option><option value="stars">Stars</option><option value="downloads">Downloads</option><option value="attestations">Attestations</option>

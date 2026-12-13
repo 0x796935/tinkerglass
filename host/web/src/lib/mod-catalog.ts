@@ -3,7 +3,7 @@ import { device } from "#core/contract.ts";
 import { compareModCounts, type KnownMod } from "#core/mod/proxy.ts";
 import type { ModSource } from "#core/mod/source.ts";
 import type { InstalledMod } from "#core/mod/installed.ts";
-import { matchesTrust, type ModTrust, type TrustFilter } from "#core/mod/trust.ts";
+import { matchesTrust, type ModTrust, type TrustRole } from "#core/mod/trust.ts";
 import { gt, prerelease, rcompare, satisfies, valid } from "semver";
 
 export type ListedMod =
@@ -116,24 +116,32 @@ export function isGitHubSource(source: ModSource | undefined, url: string | null
   return !!source || !!url && new URL(url).hostname === "github.com";
 }
 
+type OneOrMany<T extends string> = T | "all" | readonly T[];
+
+/** The values a filter allows; null when it allows everything ("all", or nothing checked). */
+const allowed = <T extends string>(value: OneOrMany<T>): readonly T[] | null =>
+  typeof value === "string" ? value === "all" ? null : [value as T] : value.length ? value : null;
+
+/** A filter takes one value or several; a mod passes when it matches any of them. */
 export function filterMods(
-  mods: ListedMod[], query: string, origin: "all" | "local" | "remote",
-  status: "all" | ModMaturity, sort: "name" | "stars" | "downloads" | "attestations" | "author",
+  mods: ListedMod[], query: string, origin: OneOrMany<"local" | "remote">,
+  status: OneOrMany<ModMaturity>, sort: "name" | "stars" | "downloads" | "attestations" | "author",
   attested: "all" | "yes" | "no" = "all",
-  trust: TrustFilter = "all",
+  trust: OneOrMany<TrustRole> = "all",
 ): ListedMod[] {
+  const origins = allowed(origin), statuses = allowed(status), trusts = allowed(trust);
   const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   return mods.filter((item) => {
     const { kind, mod } = item;
     const local = item.kind === "remote" ? item.local : undefined;
     const itemOrigin = kind === "installed" ? (mod.release ? "remote" : "local") : kind;
     const hasLocal = kind === "remote" && !!local;
-    if (origin !== "all" && itemOrigin !== origin && !(origin === "local" && hasLocal)) return false;
+    if (origins && !origins.some((wanted) => wanted === itemOrigin || wanted === "local" && hasLocal)) return false;
     const manifest = kind === "installed" ? mod.release?.manifest ?? mod.local?.meta.manifest : mod.manifest;
-    if (status !== "all" && (!manifest || modMaturity(manifest) !== status)) return false;
+    if (statuses && (!manifest || !statuses.includes(modMaturity(manifest)))) return false;
     const count = kind === "remote" ? mod.attestations : 0;
     if (attested === "yes" && !count || attested === "no" && count) return false;
-    if (trust !== "all" && !(kind === "remote" && mod.trust && matchesTrust(mod.trust, trust))) return false;
+    if (trusts && !(kind === "remote" && mod.trust && trusts.some((wanted) => matchesTrust(mod.trust!, wanted)))) return false;
     const text = [
       mod.id, manifest?.name, manifest?.summary, manifest?.description, manifest?.version,
       manifest?.license, ...(manifest ? authorNames(manifest) : []),

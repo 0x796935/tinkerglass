@@ -135,7 +135,7 @@ void screen_set_back_lease(int on) {
     pthread_mutex_lock(&g_lease_mu);
     g_back_lease = on;
     if (S.lease >= 0 && g_back_applied != g_back_lease) {
-        if (lease_write(S.lease, g_back_lease) == 0) g_back_applied = g_back_lease;
+        g_back_applied = lease_write(S.lease, g_back_lease) == 0 ? g_back_lease : -1;
     }
     pthread_mutex_unlock(&g_lease_mu);
 }
@@ -160,8 +160,8 @@ static int lease_take(void) {
                 pthread_mutex_lock(&g_lease_mu);
                 S.lease = fd;
                 g_back_applied = back;
-                if (g_back_lease != g_back_applied && lease_write(S.lease, g_back_lease) == 0)
-                    g_back_applied = g_back_lease;
+                if (g_back_lease != g_back_applied)
+                    g_back_applied = lease_write(S.lease, g_back_lease) == 0 ? g_back_lease : -1;
                 pthread_mutex_unlock(&g_lease_mu);
                 quickkey_start();
                 return 0;

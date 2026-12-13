@@ -427,6 +427,16 @@ exit 1
     ], { cwd: root, env: { ...env, ADB: adb }, encoding: "utf8" });
     assert.equal(denied.status, 1);
     assert.match(JSON.parse(denied.stdout).error, /confirmation does not match/);
+    const cannotAsk = spawnSync(process.execPath, [
+      join(root, "host/cli/src/main.ts"), "mod", "apply", `--bundle=${bundle}`, mod.source.url, "--json",
+    ], { cwd: root, env: { ...env, ADB: adb }, encoding: "utf8", input: "y\n" });
+    assert.equal(cannotAsk.status, 1);
+    assert.match(JSON.parse(cannotAsk.stdout).error, /needs --confirm=<hash>.*or --yes/);
+    const both = spawnSync(process.execPath, [
+      join(root, "host/cli/src/main.ts"), "mod", "apply", `--bundle=${bundle}`, mod.source.url,
+      `--confirm=${"0".repeat(64)}`, "--yes", "--json",
+    ], { cwd: root, env: { ...env, ADB: adb }, encoding: "utf8" });
+    assert.match(JSON.parse(both.stdout).error, /cannot be combined/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

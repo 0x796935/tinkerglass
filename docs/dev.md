@@ -73,7 +73,7 @@ old top-level names (`tg build`, `tg push`, …) still work but are no longer li
 | `./tg mod installed` | read installed mod release identities; identify legacy mods |
 | `./tg mod list [--sort=downloads\|stars] [--mod-proxy=<url>]` | list available marketplace mods |
 | `./tg mod plan --bundle=<core-only zip> [URL-or-ZIP... \| --updates] [--remove=<id,...>] [--temporary] [--mod-proxy=<url>]` | preview a complete marketplace selection without changing goggles |
-| `./tg mod apply` | repeat `mod plan` arguments with its `--confirm` digest to install the confirmed set |
+| `./tg mod apply` | `mod plan` arguments: shows the plan and asks `[y/N]` before installing; `--yes` skips the question, `--confirm=<digest>` (from `mod plan`) installs only that exact plan, for scripts |
 | `./tg dev panel --dir=<mod checkout>` | build a standalone web panel into `out/panels/<id>` |
 | `./tg dev push [mod or repository URL ...] [--experimental] [--mod-proxy=<url>] [--preview\|--confirm=<hash>] [--pr=<n>] [--verbose]` | install the working tree (or a PR's CI bundle) to RAM (a reboot undoes it), wait for health. A running session switches to the new version in place (no stock UI, no settle wait) unless tgd itself changed. Progress lines carry the seconds since the command started; `--verbose` lists every built file |
 | `./tg dev push --undo` | end the temporary install now, as a restart would: stock UI back, the version on `/vendor` current again |

@@ -353,10 +353,13 @@ If a release
 is unavailable or incompatible, the preview fails rather than falling back to an older version.
 Each legacy mod must be explicitly
 removed or replaced by a repository URL or ZIP. The preview reports source changes, validates the whole
-selection and never installs it. To install, repeat the same arguments with `mod apply` and the full
-`--confirm=<digest>` printed by the preview. Add `--temporary` to both commands to try the
-selection until restart; temporary installs do not arm boot start. A changed installed set,
-platform, release, firmware, boot-start state or install target invalidates the confirmation.
+selection and never installs it. To install, run `mod apply` with the same arguments: it shows the
+plan and asks `install this plan? [y/N]`, then installs the releases it just downloaded. Without a
+terminal (or with `--json`) it refuses unless given `--yes` (install without asking) or the full
+`--confirm=<digest>` printed by `mod plan` (install only if the plan is still exactly that one). Add
+`--temporary` to both commands to try the selection until restart; temporary installs do not arm boot
+start. A changed installed set, platform, release, firmware, boot-start state or install target
+invalidates a confirmation.
 The web app downloads releases for its preview and
 requires a separate confirmation click. The new download path has not yet been validated on
 hardware or with a real private repository.

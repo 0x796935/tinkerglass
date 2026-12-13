@@ -3,6 +3,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { readBundle, sha256Hex, type Bundle } from "../../core/src/bundle.ts";
 import { device, devPath, firmware, INTERACTIVE_SHELL, type FirmwareInfo } from "../../core/src/contract.ts";
 import { shq, sleep, type Device } from "../../core/src/device.ts";
@@ -143,13 +144,15 @@ register(`${MOD}installed`, {
 
 async function marketplaceCmd(a: Args, out: Out, apply: boolean): Promise<number> {
     for (const flag of a.flags.keys())
-      if (!["bundle", "remove", "mod-proxy", "updates", "temporary", "serial", "json", "allow-unattested", "id", "tag", "sha256", ...(apply ? ["confirm"] : [])].includes(flag))
+      if (!["bundle", "remove", "mod-proxy", "updates", "temporary", "serial", "json", "allow-unattested", "id", "tag", "sha256", ...(apply ? ["confirm", "yes"] : [])].includes(flag))
         throw new Error(`unknown marketplace option --${flag}`);
     if (typeof a.flags.get("temporary") === "string") throw new Error("--temporary takes no value");
     const temporary = a.flags.has("temporary");
     const confirmation = a.flags.get("confirm");
-    if (apply && (typeof confirmation !== "string" || !/^[0-9a-f]{64}$/.test(confirmation)))
+    if (apply && confirmation !== undefined && (typeof confirmation !== "string" || !/^[0-9a-f]{64}$/.test(confirmation)))
       throw new Error("--confirm needs the full confirmation from mod plan");
+    if (typeof a.flags.get("yes") === "string") throw new Error("--yes takes no value");
+    if (apply && confirmation !== undefined && a.flags.has("yes")) throw new Error("--confirm and --yes cannot be combined");
     const file = a.flags.get("bundle");
     if (typeof file !== "string" || !file) throw new Error("--bundle needs a core-only platform zip");
     if (typeof a.flags.get("updates") === "string") throw new Error("--updates takes no value");
@@ -201,8 +204,36 @@ async function marketplaceCmd(a: Args, out: Out, apply: boolean): Promise<number
     const confirm = await sha256Hex(new TextEncoder().encode(JSON.stringify({
       snapshot, index: prepared.plan.index, changes: prepared.changes, firmware: firmware.version, bootStart, temporary,
     })));
+    const lines = prepared.changes.map((change) => {
+      const describe = (item: typeof change.from | typeof change.to) => item
+        ? `${item.version} ${item.identity ? `${item.identity.source} ${item.identity.tag} sha256:${item.identity.sha256}` : "localSha256" in item && item.localSha256 ? `local ZIP sha256:${item.localSha256}` : "(local or legacy)"}`
+        : "none";
+      return `${change.action} ${change.id}: ${describe(change.from)} -> ${describe(change.to)}`;
+    });
+    lines.unshift(`${apply ? "plan" : "preview only"}: ${temporary ? "temporary install" : "tinkerglass"} ${platform.meta.version}, ${prepared.plan.dir}${apply ? "" : "; no device changes"}`);
+    lines.push(`boot start: ${temporary ? "off for temporary install" : bootStart ? "keep armed" : "off"}`);
+    for (const change of prepared.changes)
+      if (change.to) {
+        if (change.to.capabilities.length) lines.push(`${change.id} declared behavior: ${change.to.capabilities.join("; ")}`);
+        if (change.to.panel) lines.push(`${change.id} includes a web panel`);
+      }
+    lines.push(...prepared.plan.warnings.map((warning) => `warning: ${warning}`));
+    lines.push("mods run with device privileges; verify each repository or ZIP before installation");
+    if (!apply) lines.push(`to install this exact plan, run mod apply with the same arguments (it asks first), or add --confirm=${confirm}`);
     if (apply) {
-      if (confirmation !== confirm) throw new Error("confirmation does not match the current plan; run mod plan again");
+      if (confirmation !== undefined) {
+        if (confirmation !== confirm) throw new Error("confirmation does not match the current plan; run mod plan again");
+      } else if (!a.flags.has("yes")) {
+        if (a.json || !process.stdin.isTTY)
+          throw new Error("mod apply needs --confirm=<hash> from mod plan or --yes when it cannot ask");
+        out(lines.join("\n"));
+        const rl = createInterface({ input: process.stdin, output: process.stdout });
+        const answer = await rl.question("install this plan? [y/N] ").finally(() => rl.close());
+        if (!/^y(es)?$/i.test(answer.trim())) {
+          out("not installed; the goggles are unchanged", { ok: false, aborted: true });
+          return 1;
+        }
+      } else if (!a.json) out(lines.join("\n"));
       if (JSON.stringify(snapshot) !== JSON.stringify(await readInstalledMods(dev)))
         throw new Error("installed set changed before installation");
       const result = await install(dev, prepared.bundle, {
@@ -223,22 +254,6 @@ async function marketplaceCmd(a: Args, out: Out, apply: boolean): Promise<number
       });
       return result.ok ? 0 : 1;
     }
-    const lines = prepared.changes.map((change) => {
-      const describe = (item: typeof change.from | typeof change.to) => item
-        ? `${item.version} ${item.identity ? `${item.identity.source} ${item.identity.tag} sha256:${item.identity.sha256}` : "localSha256" in item && item.localSha256 ? `local ZIP sha256:${item.localSha256}` : "(local or legacy)"}`
-        : "none";
-      return `${change.action} ${change.id}: ${describe(change.from)} -> ${describe(change.to)}`;
-    });
-    lines.unshift(`preview only: ${temporary ? "temporary install" : "tinkerglass"} ${platform.meta.version}, ${prepared.plan.dir}; no device changes`);
-    lines.push(`boot start: ${temporary ? "off for temporary install" : bootStart ? "keep armed" : "off"}`);
-    for (const change of prepared.changes)
-      if (change.to) {
-        if (change.to.capabilities.length) lines.push(`${change.id} declared behavior: ${change.to.capabilities.join("; ")}`);
-        if (change.to.panel) lines.push(`${change.id} includes a web panel`);
-      }
-    lines.push(...prepared.plan.warnings.map((warning) => `warning: ${warning}`));
-    lines.push("mods run with device privileges; verify each repository or ZIP before installation");
-    lines.push(`to install this exact plan, repeat with mod apply and --confirm=${confirm}`);
     out(lines.join("\n"), {
       ok: true, preview: true, platform: platform.meta.version, dir: prepared.plan.dir,
       changes: prepared.changes, warnings: prepared.plan.warnings, bootStart: bootStart && !temporary, temporary, confirm,
@@ -253,8 +268,8 @@ register(`${MOD}plan`, {
 });
 
 register(`${MOD}apply`, {
-  summary: "install a previously previewed marketplace mod set",
-  usage: "tg mod apply --bundle=<core-only zip> [repository URL or mod ZIP ... | --updates] [--id=<id> --tag=<tag> --sha256=<digest>] [--remove=<id,...>] [--temporary] [--mod-proxy=<url>] [--allow-unattested] --confirm=<confirmation> [--serial=S]",
+  summary: "install a marketplace mod set: shows the plan and asks first (--yes: no question; --confirm=<hash>: install exactly the plan mod plan showed)",
+  usage: "tg mod apply --bundle=<core-only zip> [repository URL or mod ZIP ... | --updates] [--id=<id> --tag=<tag> --sha256=<digest>] [--remove=<id,...>] [--temporary] [--mod-proxy=<url>] [--allow-unattested] [--yes | --confirm=<confirmation>] [--serial=S]",
   run: (a, out) => marketplaceCmd(a, out, true),
 });
 

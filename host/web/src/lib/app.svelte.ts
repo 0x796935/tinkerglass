@@ -636,7 +636,7 @@ class App {
     const goggles = this.g, link = this.link;
     if (!goggles) throw new Error("goggles disconnected");
     const release = await readInstalledLocalMod(snapshot, mod, (path, limit) =>
-      link ? link.readWhole(path, limit + 1) : goggles.readFile(path));
+      link ? link.readWhole(path, limit + 1) : goggles.readFile(path, limit + 1));
     if (this.g !== goggles) throw new Error("goggles disconnected while reading local mod");
     return release;
   }
@@ -645,7 +645,7 @@ class App {
     const goggles = this.g, link = this.link;
     if (!goggles) throw new Error("goggles disconnected");
     const panel = await readInstalledPanel(snapshot, mod, (path, limit) =>
-      link ? link.readWhole(path, limit + 1) : goggles.readFile(path));
+      link ? link.readWhole(path, limit + 1) : goggles.readFile(path, limit + 1));
     if (this.g !== goggles) throw new Error("goggles disconnected while reading panel");
     return panel;
   }

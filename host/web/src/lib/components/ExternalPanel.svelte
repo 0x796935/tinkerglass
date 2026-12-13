@@ -26,6 +26,7 @@
   let measured = $state(false);
   let restartConfirm = $state(false);
   let restartDecision: ((approved: boolean) => void) | null = null;
+  let cancelRestartButton: HTMLButtonElement | undefined = $state();
   let host: PanelHost | null = null;
   let initialized = false;
   let request = 0;
@@ -43,12 +44,16 @@
     return connection;
   }
 
-  async function close() {
-    request++;
-    loading = false;
+  function cancelRestart() {
     restartDecision?.(false);
     restartDecision = null;
     restartConfirm = false;
+  }
+
+  async function close() {
+    request++;
+    loading = false;
+    cancelRestart();
     html = null;
     height = 480;
     measured = false;
@@ -107,15 +112,16 @@
         current();
         if (path.startsWith("assets/")) {
           const entry = installedPanelAsset(mod.id, mod.local?.meta.files ?? mod.release?.files ?? [], path);
-          if (!entry) throw new Error("panel asset not found");
-          const goggles = current();
-          const fullPath = `${device.paths.vendor_root}/${snapshot.dir}/${entry.path}`;
-          const bytes = app.link && goggles.via === "link"
-            ? await app.link.readWhole(fullPath, entry.size + 1)
-            : await goggles.readFile(fullPath);
-          if (!bytes || bytes.length !== entry.size || await sha256Hex(bytes) !== entry.sha256)
-            throw new Error("panel asset failed integrity check");
-          return bytes;
+          if (entry) {
+            const goggles = current();
+            const fullPath = `${device.paths.vendor_root}/${snapshot.dir}/${entry.path}`;
+            const bytes = app.link && goggles.via === "link"
+              ? await app.link.readWhole(fullPath, entry.size + 1)
+              : await goggles.readFile(fullPath, entry.size + 1);
+            if (!bytes || bytes.length !== entry.size || await sha256Hex(bytes) !== entry.sha256)
+              throw new Error("panel asset failed integrity check");
+            return bytes;
+          }
         }
         return readFile(path);
       },
@@ -135,7 +141,7 @@
       readData: async (slot, limit) => {
         const goggles = current();
         if (app.link && goggles.via === "link") return app.link.readWhole(file(slot), limit + 1);
-        return goggles.readFile(file(slot));
+        return goggles.readFile(file(slot), limit + 1);
       },
       writeData: async (slot, bytes) => {
         current(); idle();
@@ -233,7 +239,7 @@
         const bytes = files.get(path);
         if (!bytes) throw new Error("panel asset not found");
         return bytes;
-      }));
+      }), cancelRestart);
       frame.contentWindow.postMessage({
         type: "tinkerglass-panel", version: 1, manifest: $state.snapshot(release.manifest),
       }, "*", [channel.port2]);
@@ -248,6 +254,9 @@
     const g = app.g, dir = app.status?.dir, mode = app.status?.ram;
     if (g !== connection || dir !== snapshot.dir || mode !== ram)
       void close().catch((e) => { error = String(e); });
+  });
+  $effect(() => {
+    if (restartConfirm) cancelRestartButton?.focus();
   });
   const panelChanged = (event: { id: string }) => {
     if (liveMod && event.id === mod.id) void open();
@@ -284,7 +293,7 @@
       <strong id="panel-restart-title">Restart the goggles' UI?</strong>
       <span class="small muted">Restart to apply {release?.manifest.name ?? mod.id}'s saved data.</span>
       <div class="row">
-        <button onclick={() => restartDecision?.(false)}>Cancel</button>
+        <button bind:this={cancelRestartButton} onclick={() => restartDecision?.(false)}>Cancel</button>
         <button class="primary" onclick={() => restartDecision?.(true)}>Restart UI</button>
       </div>
     </div>

@@ -39,7 +39,7 @@ test("proxy catalog flattens repository releases and variants, with cache-only s
       if (url.endsWith("/-/stars")) return Response.json({ stars: 4 });
       if (url.endsWith("/-/mods/alpha/downloads")) return Response.json({ downloads: badDownloads ? -1 : 12 });
       if (url.endsWith("/-/mods/beta/downloads")) return Response.json({ downloads: 3 });
-      if (url.endsWith("/attestations")) return Response.json({ bundles: [], githubIds: [], github: null });
+      if (new URL(url).pathname.endsWith("/attestations")) return Response.json({ bundles: [], githubIds: [], github: null });
       throw new Error(`unexpected catalog request: ${url}`);
     };
   };
@@ -210,7 +210,7 @@ test("automatic updates select compatible non-yanked variants", async () => {
       const url = String(input);
       requests.push(url);
       if (url.endsWith("/mods")) return Response.json({ mods: { alpha: variants } });
-      if (url.endsWith("/attestations")) return Response.json({ bundles: [], githubIds: [], github: null });
+      if (new URL(url).pathname.endsWith("/attestations")) return Response.json({ bundles: [], githubIds: [], github: null });
       const selectedDigest = url.split("/").at(-2)!;
       const selectedArchive = archives.get(selectedDigest);
       if (!selectedArchive) throw new Error(`unexpected digest ${selectedDigest}`);
@@ -258,6 +258,7 @@ test("proxy attestation pagination rejects invalid or non-advancing cursors", as
       /invalid mod proxy attestation cursor/,
     );
     assert.equal(urls.length, 2);
+    assert.ok(urls[0].endsWith("?after="));
     assert.ok(urls[1].includes(`?after=${cursor}`));
 
     urls.length = 0;

@@ -31,7 +31,7 @@ test("a proxied archive without a valid attestation is refused unless explicitly
   globalThis.fetch = async (input) => {
     const url = String(input);
     if (url.endsWith("/mods")) return Response.json({ mods: { alpha: [{ sha256: digest }] } });
-    if (url.endsWith("/attestations")) {
+    if (new URL(url).pathname.endsWith("/attestations")) {
       attestationRequests++;
       return Response.json({ sha256: digest, bundles, githubIds: bundles.map(() => null), github: null });
     }

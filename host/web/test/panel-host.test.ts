@@ -28,14 +28,17 @@ test("panel document keeps the doctype and safely embeds host styles", () => {
 });
 
 function fixture(openVideo?: () => Promise<PanelVideo>, readFile?: (path: string) => Promise<Uint8Array>,
-  getPreference?: (key: string) => Promise<string | null>, restartApproved = false) {
+  getPreference?: (key: string) => Promise<string | null>, restartApproved = false, onclose?: () => void) {
   const manifest = validateManifest({
     schema: 3, id: "alpha", name: "Alpha", version: "1.0.0", summary: "test",
     platforms: { zv902: "1.0.1600" },
     sdk: "^1.0.0", build: { bins: { tool: { src: ["main.c"] } } },
     menu: [{ label: "Tool", run: "tool" }],
     config: { value: { type: "string", label: "Value", default: "" } },
-    data: { image: { label: "Image", accept: "image/*", file: "image.jpg", max_kb: 1 } },
+    data: {
+      image: { label: "Image", accept: "image/*", file: "image.jpg", max_kb: 1 },
+      small: { label: "Small", accept: "application/octet-stream", file: "small.bin", max_kb: 0.5 },
+    },
     web: { panel: "web/Panel.svelte" },
   });
   const calls: string[] = [];
@@ -60,7 +63,7 @@ function fixture(openVideo?: () => Promise<PanelVideo>, readFile?: (path: string
     })),
   };
   const channel = new MessageChannel();
-  const host = new PanelHost(channel.port1, manifest, ops);
+  const host = new PanelHost(channel.port1, manifest, ops, onclose);
   let next = 1;
   const request = (method: string, params: object = {}) => new Promise<Record<string, unknown>>((resolve, reject) => {
     const id = next++;
@@ -225,10 +228,12 @@ test("panel operations are scoped to declared settings and slots", async () => {
     assert.equal((await f.request("data.set", { slot: "image", bytes: new Uint8Array(1025) })).ok, false);
     assert.equal((await f.request("data.set", { slot: "../other", bytes: new Uint8Array(1) })).ok, false);
     assert.equal((await f.request("data.set", { slot: "image", bytes: new Uint8Array(1024) })).ok, true);
+    assert.equal((await f.request("data.set", { slot: "small", bytes: new Uint8Array(513) })).ok, false);
+    assert.equal((await f.request("data.set", { slot: "small", bytes: new Uint8Array(512) })).ok, true);
     assert.equal((await f.request("launch", { index: 1, args: [] })).ok, false);
     assert.equal((await f.request("launch", { index: 0, args: [] })).ok, true);
     assert.equal((await f.request("restart.request")).result, false);
-    assert.deepEqual(f.calls, ["config:new", "write:image", "launch:0:", "restart"]);
+    assert.deepEqual(f.calls, ["config:new", "write:image", "write:small", "launch:0:", "restart"]);
   } finally { await f.host.close(); f.port.close(); }
 });
 
@@ -256,5 +261,17 @@ test("video uses one bounded read and closes on panel teardown", async () => {
     assert.deepEqual((await read).result, new Uint8Array([7]));
     await f.host.close();
     assert.deepEqual(f.calls, ["launch:0:-1", "close"]);
+  } finally { await f.host.close(); f.port.close(); }
+});
+
+test("panel close notification invokes onclose callback", async () => {
+  let closed = 0;
+  let resolved!: () => void;
+  const done = new Promise<void>((resolve) => { resolved = resolve; });
+  const f = fixture(undefined, undefined, undefined, false, () => { closed++; resolved(); });
+  try {
+    f.port.postMessage({ version: 1, id: 100, method: "panel.close", params: {} });
+    await done;
+    assert.equal(closed, 1);
   } finally { await f.host.close(); f.port.close(); }
 });

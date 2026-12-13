@@ -52,7 +52,7 @@ export function writeModRelease(
   for (const [path, data] of files) entries[`files/${path}`] = data;
   for (const [path, data] of panel) entries[`panel/${path}`] = data;
   for (const [path, data] of images) entries[`images/${path}`] = data;
-  return zipSync(entries, { level: 6, mtime: new Date("2026-01-01T00:00:00Z") });
+  return zipSync(entries, { level: 6, mtime: new Date(2026, 0, 1, 0, 0, 0) });
 }
 
 interface ZipEntry {
@@ -256,7 +256,10 @@ export async function readModRelease(zip: Uint8Array, tag?: string): Promise<Mod
     const preload = relative === `${manifest.id}.so` && !!manifest.build?.preload;
     const bin = relative.startsWith("bin/") && !!manifest.build?.bins &&
       Object.hasOwn(manifest.build.bins, relative.slice(4));
-    const asset = relative.startsWith("assets/") && !!manifest.assets?.length;
+    const asset = relative.startsWith("assets/") && (
+      !!manifest.assets?.length ||
+      !!manifest.build?.images && Object.hasOwn(manifest.build.images, relative.slice(7))
+    );
     if (!(preload || bin || asset) ||
         item.mode !== (bin ? "0755" : "0644") || item.label !== (bin ? "exec" : preload ? "lib" : "file"))
       throw new Error(`invalid mode, label or path for ${file.path}`);

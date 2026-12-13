@@ -189,6 +189,26 @@ test("standalone release verifies source, tag, device files and panel", async ()
   await assert.rejects(readModRelease(writeModRelease({ ...meta, files: [] }, files, panel), "v1.0.0"), /preload library missing/);
   await assert.rejects(readModRelease(writeModRelease({ ...meta, sdk: "2.0.0" }, files, panel), "v1.0.0"), /SDK/);
   await assert.rejects(readModRelease(writeModRelease(meta, new Map([...files, ["../evil", data]]), panel), "v1.0.0"), /bad or duplicate/);
+
+  const imgManifest = mod("beta", { build: { preload: { src: ["main.c"] }, images: { "radio.bin": { src: "radio.c", ld: "radio.ld", max: 1024 } } } }).manifest;
+  const imgData = strToU8("firmware");
+  const imgPath = "mods/beta/assets/radio.bin";
+  const betaSo = "mods/beta/beta.so";
+  const imgMeta: ModReleaseMeta = {
+    schema: 1, sdk: device.sdk, manifest: imgManifest,
+    files: [
+      { path: betaSo, size: data.length, sha256: await sha256Hex(data), mode: "0644", label: "lib" },
+      { path: imgPath, size: imgData.length, sha256: await sha256Hex(imgData), mode: "0644", label: "file" },
+    ],
+  };
+  const imgRelease = await readModRelease(writeModRelease(imgMeta, new Map([[betaSo, data], [imgPath, imgData]])), "v1.0.0");
+  assert.deepEqual(imgRelease.files.get(imgPath), imgData);
+
+  const coreManifest = { ...imgManifest, id: "core.fake" };
+  await assert.rejects(composeLocalMods(bundle([]), [{
+    sha256: "0".repeat(64),
+    mod: { ...imgRelease, meta: { ...imgRelease.meta, manifest: coreManifest } },
+  }]), /reserved id core\.fake/);
 });
 
 test("standalone releases reject executable names inherited from Object.prototype", async () => {

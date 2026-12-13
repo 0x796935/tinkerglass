@@ -362,7 +362,7 @@ export async function fetchProxiedAttestations(
   const result: { bundle: SigstoreBundle; githubId?: number }[] = [];
   let after: string | undefined;
   do {
-    const response = await request(`${path}${after ? `?after=${encodeURIComponent(after)}` : ""}`);
+    const response = await request(`${path}?after=${encodeURIComponent(after ?? "")}`);
     const value: unknown = JSON.parse(new TextDecoder().decode(await boundedBody(response, 16 * 1024 * 1024)));
     if (!record(value) || !Array.isArray(value.bundles) || !Array.isArray(value.githubIds) ||
         value.githubIds.length !== value.bundles.length ||

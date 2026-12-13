@@ -121,7 +121,7 @@ test("add repository announces an exact tag and selects a verified variant", asy
       if (url.endsWith("/-/mods/alpha/downloads")) return Response.json({ downloads: 0 });
       if (url.endsWith("/-/releases/v1.0.0/mods"))
         return Response.json({ mods: announcement.releases[0].mods });
-      if (url.endsWith("/attestations")) return Response.json({ bundles: [], githubIds: [], github: null });
+      if (new URL(url).pathname.endsWith("/attestations")) return Response.json({ bundles: [], githubIds: [], github: null });
       if (url.endsWith("/archive")) {
         requests++;
         const digest = url.split("/").at(-2)!;
@@ -179,7 +179,7 @@ test("add repository announces an exact tag and selects a verified variant", asy
       if (url.endsWith("/repos")) return Response.json({ repos: [announcement] });
       if (url.endsWith("/-/stars")) return Response.json({ stars: 4 });
       if (url.endsWith("/-/mods/alpha/downloads")) return Response.json({ downloads: 0 });
-      if (url.endsWith("/attestations")) return Response.json({ bundles: [], githubIds: [], github: null });
+      if (new URL(url).pathname.endsWith("/attestations")) return Response.json({ bundles: [], githubIds: [], github: null });
       throw new Error(`unexpected yanked lookup: ${url}`);
     };
     await assert.rejects(addBrowserRepository(source, [], "1.0.1600", device.sdk, true), /marketplace: yanked: unsafe/);

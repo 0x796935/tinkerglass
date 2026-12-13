@@ -97,11 +97,12 @@ export class PanelSession {
     if (typeof value !== "string" || !this.manifest.data || !has(this.manifest.data, value))
       throw new Error("unknown data slot");
     const slot = this.manifest.data[value];
-    if (!Number.isSafeInteger(slot.max_kb) || slot.max_kb < 1 ||
-        slot.max_kb * 1024 > device.limits.ram_bytes ||
+    const max = Math.floor(slot.max_kb * 1024);
+    if (!Number.isFinite(slot.max_kb) || max < 1 ||
+        max > device.limits.ram_bytes ||
         slot.file === "." || slot.file === "..")
       throw new Error("invalid data slot");
-    return { name: value, max: slot.max_kb * 1024 };
+    return { name: value, max };
   }
 
   async request(method: string, params: unknown): Promise<unknown> {
@@ -259,6 +260,7 @@ export class PanelHost {
     private readonly port: MessagePort,
     manifest: Manifest,
     ops: PanelOperations,
+    private readonly onclose?: () => void,
   ) {
     this.session = new PanelSession(manifest, ops);
     port.onmessage = (event: MessageEvent<unknown>) => { void this.receive(event.data); };
@@ -298,6 +300,7 @@ export class PanelHost {
     if (this.closing) return this.closing;
     this.closed = true;
     this.port.close();
+    this.onclose?.();
     this.closing = this.session.close();
     return this.closing;
   }

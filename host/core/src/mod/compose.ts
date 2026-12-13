@@ -21,6 +21,7 @@ async function addMod(
   identity: Omit<ModReleaseIdentity, "schema"> | { local: true; sha256: string },
 ): Promise<void> {
   const id = mod.meta.manifest.id;
+  if (isCore(id)) throw new Error(`standalone mod cannot use reserved id ${id}`);
   if (ids.has(id)) throw new Error(`duplicate mod id ${id}${"source" in identity ? ` (${identity.source})` : ""}`);
   ids.add(id);
   const entries = [...mod.meta.files];

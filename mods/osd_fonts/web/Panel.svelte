@@ -104,8 +104,12 @@
     if (atlas.length > maxKb * 1024) throw new Error(`the atlas is ${(atlas.length / 1024).toFixed(0)} KB, more than ${maxKb} KB`);
     await client.writeData("goggles_pack", atlas);
     let restartNeeded = false;
-    if (gfont !== "uploaded") await set("goggles_font", "uploaded");
-    else if ((await client.status()).running) restartNeeded = !(await client.requestRestart());
+    const currentGfont = (await client.getConfig()).goggles_font ?? gfont;
+    if (currentGfont !== "uploaded") await set("goggles_font", "uploaded");
+    else {
+      gfont = currentGfont;
+      if ((await client.status()).running) restartNeeded = !(await client.requestRestart());
+    }
     note = { part: "goggles", text: `${file.name}: ${ofaGlyphs(atlas)![0]} glyphs, ${(atlas.length / 1024).toFixed(0)} KB on the goggles.${restartNeeded ? " Restart the goggles' UI to apply it." : ""}` };
   }
 
@@ -114,6 +118,7 @@
     el.value = "";
     if (!f) return;
     working = part;
+    error = "";
     note = { part: "", text: "" };
     try {
       await (part === "overlay" ? convertOverlay(f) : convertGoggles(f));

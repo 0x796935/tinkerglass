@@ -181,6 +181,19 @@ export class Store {
   repin(key: string, tag: string, releaseId: number, assets: [from: number, to: number][]) {
     this.db.exec("BEGIN IMMEDIATE");
     try {
+      const current = this.db.prepare("SELECT release_id, asset_id FROM release_pins WHERE mod = ? AND tag = ? ORDER BY asset_id")
+        .all(key, tag) as unknown as { release_id: number; asset_id: number }[];
+      const expectedFrom = assets.map(([from]) => from).sort((a, b) => a - b);
+      const expectedTo = assets.map(([, to]) => to).sort((a, b) => a - b);
+      const currentIds = current.map((row) => row.asset_id);
+      if (current.length === expectedTo.length &&
+          current.every((row) => row.release_id === releaseId) &&
+          currentIds.every((id, i) => id === expectedTo[i])) {
+        this.db.exec("COMMIT");
+        return;
+      }
+      if (current.length !== expectedFrom.length || !currentIds.every((id, i) => id === expectedFrom[i]))
+        throw new Error("stale repin mapping");
       for (const table of ["releases", "release_pins"]) {
         this.db.prepare(`UPDATE ${table} SET release_id = ?, asset_id = -asset_id WHERE mod = ? AND tag = ?`).run(releaseId, key, tag);
         const move = this.db.prepare(`UPDATE ${table} SET asset_id = ? WHERE mod = ? AND tag = ? AND asset_id = ?`);

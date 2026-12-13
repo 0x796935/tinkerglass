@@ -19,6 +19,7 @@ import {
 import { sha256, Store, type ReleasePinRow, type ReleaseRow } from "./store.ts";
 
 const MAX_ANONYMOUS_BUNDLES = 8;
+const MAX_ANONYMOUS_ATTESTATIONS_PER_DIGEST = 32;
 
 export interface ProxyOptions {
   dir?: string;
@@ -154,8 +155,13 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
 
   function repin(ref: Ref, fr: ForgeRelease, pairs: { row: ReleasePinRow; asset: ForgeAsset }[]) {
     if (pairs.every(({ row, asset }) => row.release_id === fr.releaseId && row.asset_id === asset.assetId)) return;
-    store.repin(ref.key, fr.tag, fr.releaseId, pairs.map(({ row, asset }) => [row.asset_id, asset.assetId]));
-    log(`release ${ref.key}@${fr.tag} was recreated upstream with identical archives; ids updated`);
+    try {
+      store.repin(ref.key, fr.tag, fr.releaseId, pairs.map(({ row, asset }) => [row.asset_id, asset.assetId]));
+      log(`release ${ref.key}@${fr.tag} was recreated upstream with identical archives; ids updated`);
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== "stale repin mapping") throw error;
+      log(`release ${ref.key}@${fr.tag} pins changed concurrently; keeping newer ids`);
+    }
   }
 
   async function download(ref: Ref, asset: ForgeAsset): Promise<Uint8Array> {
@@ -618,6 +624,8 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
     if (!store.variant(ref.key, tag, modId, digest)) throw new ProxyError(404, "mod variant not found");
     if (store.releasesByDigest(digest, GITHUB_HOST).every((owner) => owner.yanked !== null))
       throw new ProxyError(410, "release yanked");
+    if (anonymousUpload && known.size + fresh.length > MAX_ANONYMOUS_ATTESTATIONS_PER_DIGEST)
+      throw new ProxyError(413, `at most ${MAX_ANONYMOUS_ATTESTATIONS_PER_DIGEST} attestations per archive without an admin token`);
     if (fresh.length) store.addBundles(digest, fresh);
     return jsonResponse(200, attestationSet(digest));
   }

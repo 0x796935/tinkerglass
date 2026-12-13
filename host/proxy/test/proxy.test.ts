@@ -2045,6 +2045,13 @@ test("anyone can upload a bundle that verifies; unverifiable ones need an admin 
     checked.length = 0;
     assert.equal((await post(bundle(sha, "forged-but-admin"), { authorization: `Bearer ${ADMIN_TOKEN}` })).status, 200);
     assert.deepEqual(checked, []);
+    // cumulative anonymous cap per digest (32) still allows admin uploads past the limit
+    for (let batch = 0; batch < 3; batch++) {
+      assert.equal((await post(Array.from({ length: 8 }, (_, i) => bundle(sha, `cap-${batch}-${i}`)))).status, 200);
+    }
+    assert.equal((await post(Array.from({ length: 6 }, (_, i) => bundle(sha, `cap-last-${i}`)))).status, 200);
+    assert.equal((await post(bundle(sha, "over-cap"))).status, 413);
+    assert.equal((await post(bundle(sha, "admin-over-cap"), { authorization: `Bearer ${ADMIN_TOKEN}` })).status, 200);
     assert.equal((await h.call(attestations(sha), { method: "DELETE" })).status, 401, "deleting still needs the token");
   } finally { rmSync(h.dir, { recursive: true, force: true }); }
 });
@@ -2699,5 +2706,25 @@ test("failed server bind closes the proxy store", async (t) => {
     await running.close();
     rmSync(firstDir, { recursive: true, force: true });
     rmSync(secondDir, { recursive: true, force: true });
+  }
+});
+
+test("store repin is idempotent and rejects stale mappings without leaving negative asset ids", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tg-proxy-repin-"));
+  const store = new Store(dir);
+  try {
+    const key = "github.com/owner/repo";
+    const sha = "a".repeat(64);
+    store.addModRelease({ key, host: "github.com", url: `https://${key}` }, [{
+      mod: key, tag: "v1.0.0", mod_id: "alpha", release_id: 1, asset_id: 10, sha256: sha, size: 1, manifest: "{}",
+    }]);
+    store.repin(key, "v1.0.0", 2, [[10, 20]]);
+    store.repin(key, "v1.0.0", 2, [[10, 20]]);
+    assert.throws(() => store.repin(key, "v1.0.0", 3, [[10, 30]]), /stale repin mapping/);
+    assert.deepEqual(store.release(key, "v1.0.0").map((r) => [r.release_id, r.asset_id]), [[2, 20]]);
+    assert.deepEqual(store.releasePins(key, "v1.0.0").map((r) => [r.release_id, r.asset_id]), [[2, 20]]);
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

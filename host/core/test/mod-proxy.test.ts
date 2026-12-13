@@ -4,6 +4,7 @@ import { downloadProxiedMod, fetchProxiedAttestations, listKnownMods, modProxyUr
 import { modReleaseUrl, modSource } from "../src/mod/source.ts";
 import { sha256Hex } from "../src/bundle.ts";
 import { device } from "../src/contract.ts";
+import { validateManifest } from "../src/mod/manifest.ts";
 import { writeModRelease, type ModReleaseMeta } from "../src/mod/release.ts";
 
 test("proxy catalog flattens repository releases and variants, with cache-only statistics", async () => {
@@ -271,5 +272,51 @@ test("proxy attestation pagination rejects invalid or non-advancing cursors", as
       /invalid mod proxy attestation cursor/,
     );
     assert.equal(urls.length, 1);
+  } finally { globalThis.fetch = original; }
+});
+
+test("downloadProxiedMod announces an uncached explicit tag on 404", async () => {
+  const original = globalThis.fetch;
+  const source = modSource("https://github.com/owner/tinkerglass-mod-alpha");
+  const lib = new TextEncoder().encode("library");
+  const manifest = validateManifest({
+    schema: 3, id: "alpha", name: "Alpha", summary: "test", version: "1.0.0",
+    sdk: "^1.0.0", platforms: { zv902: "1.0.1600" }, build: { preload: { src: ["main.c"] } },
+  });
+  const path = "mods/alpha/alpha.so";
+  const meta: ModReleaseMeta = {
+    schema: 1, sdk: device.sdk, manifest,
+    files: [{ path, size: lib.length, sha256: await sha256Hex(lib), mode: "0644", label: "lib" }],
+  };
+  const archive = writeModRelease(meta, new Map([[path, lib]]));
+  const digest = await sha256Hex(archive);
+  let announced = false;
+  const calls: string[] = [];
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.endsWith("/-/releases/v1.0.0/mods")) {
+        if (!announced) return new Response(JSON.stringify({ error: "not found" }), { status: 404 });
+        return Response.json({ mods: { alpha: [{ sha256: digest, manifest }] } });
+      }
+      if (url.endsWith("/-/releases/v1.0.0") && init?.method === "POST") {
+        announced = true;
+        return Response.json({ url: source.url, releases: [{ tag: "v1.0.0", releaseId: 1, mods: {} }] });
+      }
+      if (new URL(url).pathname.endsWith("/attestations")) return Response.json({ bundles: [], githubIds: [], github: null });
+      if (url.endsWith("/archive")) {
+        return new Response(archive, { headers: {
+          "x-mod-tag": "v1.0.0", "x-mod-sha256": digest, "x-mod-release-id": "1", "x-mod-asset-id": "2",
+        } });
+      }
+      throw new Error(`unexpected request ${url}`);
+    };
+    const downloaded = await downloadProxiedMod("https://proxy.example", source, "v1.0.0", {
+      modId: "alpha", sha256: digest, allowUntrusted: true,
+    });
+    assert.equal(downloaded.digest, digest);
+    assert.equal(announced, true);
+    assert.ok(calls.some((call) => call.startsWith("POST ") && call.endsWith("/-/releases/v1.0.0")));
   } finally { globalThis.fetch = original; }
 });

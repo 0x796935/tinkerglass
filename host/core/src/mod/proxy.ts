@@ -256,7 +256,14 @@ export async function downloadProxiedMod(proxy: string, input: ModSource, tag?: 
   const base = modProxyUrl(proxy);
   const path = repoPath(source);
   const selectedTag = tag ?? await announceProxiedMod(base, source);
-  const modsResponse = await request(`${base}${path}/-/releases/${encodeURIComponent(selectedTag)}/mods`);
+  let modsResponse: Response;
+  try {
+    modsResponse = await request(`${base}${path}/-/releases/${encodeURIComponent(selectedTag)}/mods`);
+  } catch (error) {
+    if (tag === undefined || !(error instanceof ModProxyHttpError) || error.status !== 404) throw error;
+    await announceProxiedMod(base, source, selectedTag);
+    modsResponse = await request(`${base}${path}/-/releases/${encodeURIComponent(selectedTag)}/mods`);
+  }
   const modsValue = await responseJson(modsResponse);
   if (!record(modsValue) || !record(modsValue.mods)) throw new Error("invalid mod proxy release mods");
   const candidates = Object.entries(modsValue.mods).flatMap(([id, variants]) => {

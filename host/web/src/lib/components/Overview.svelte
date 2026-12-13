@@ -17,10 +17,12 @@
 
   const s = $derived(app.status);
   const installedDir = $derived(app.status?.dir);
+  const installedRam = $derived(!!app.status?.ram);
   let marketplace = $state<InstalledMods | null>(null);
   let marketplaceError = $state("");
   $effect(() => {
     const g = app.g, link = app.link, dev = app.dev, dir = installedDir;
+    void installedRam;
     marketplace = null;
     marketplaceError = "";
     if (!g || !dir) return;

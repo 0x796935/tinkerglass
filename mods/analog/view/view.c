@@ -196,15 +196,26 @@ static struct {
 static void dvr_launch_cb(void) { quickkey_launch_dvr(); }
 
 static void dvr_configure(int secs, int suggest) {
+    dvr_ring_t *next = NULL, *old = NULL;
     pthread_mutex_lock(&DVR.mu);
     DVR.suggest_on = suggest ? 1 : 0;
+    const int need_resize = secs != DVR.cap_secs && !DVR.replay_secs;
+    pthread_mutex_unlock(&DVR.mu);
+    if (!need_resize) return;
+
+    if (secs > 0) next = dvr_ring_create(secs, TG_DVR_FPS, (uint64_t)TG_DVR_HOLD_AFTER_LOSS_MS * 1000u);
+
+    pthread_mutex_lock(&DVR.mu);
     if (secs != DVR.cap_secs && !DVR.replay_secs) {
-        dvr_ring_destroy(DVR.ring);
-        DVR.ring = secs > 0 ? dvr_ring_create(secs, TG_DVR_FPS, (uint64_t)TG_DVR_HOLD_AFTER_LOSS_MS * 1000u) : NULL;
-        DVR.cap_secs = DVR.ring ? secs : 0;
+        old = DVR.ring;
+        DVR.ring = next;
+        DVR.cap_secs = next ? secs : 0;
         DVR.avail_secs = 0;
+        next = NULL;
     }
     pthread_mutex_unlock(&DVR.mu);
+    dvr_ring_destroy(old);
+    dvr_ring_destroy(next);
 }
 
 static void dvr_poll_cmd(void) {
@@ -788,7 +799,7 @@ static void status(int mhz) {
     static unsigned fields, synced, lines, none;
     static int video = 1;
     static uint64_t jumps, steps;
-    char t[256];
+    char t[384];
     pthread_mutex_lock(&C.mu);
     const int peak = g_peak[g_ant];
     pthread_mutex_unlock(&C.mu);
@@ -801,7 +812,9 @@ static void status(int mhz) {
     none = g_fields >= 60 && (pct >= NOISE_ONLY || l < 60) ? none + 1 : 0;     /* the first second is for locking */
     if (none >= 2) video = 0;
     else if (ok * 4 > n) video = 1;     /* the noise alone goes up and down while the gain finds its place */
-    __atomic_store_n(&DVR.has_video, video, __ATOMIC_RELAXED);
+    const int linked = ok * 2 > n;
+    /* Require both link and video so starting on an empty channel never counts static as valid video */
+    __atomic_store_n(&DVR.has_video, linked && video, __ATOMIC_RELAXED);
     pthread_mutex_lock(&DVR.mu);
     const int dvr_cap = DVR.cap_secs, dvr_secs = DVR.avail_secs, dvr_rep = DVR.replay_secs, dvr_pau = DVR.paused;
     pthread_mutex_unlock(&DVR.mu);
@@ -920,19 +933,19 @@ static int run_capture(int argc, char **argv) {
 
     capture_t *cap = capture_open(out, ring_mb ? ring_mb * 1024u * 1024u : 0);
     if (!cap) { perror(out); return 1; }
-    if (radio_open() < 0) { capture_close(cap); return 1; }
+    if (radio_open() < 0) { capture_close(cap, NULL); return 1; }
     if (fast) g_gain = GAIN_FAST_START;
     radio_gain(g_gain);
     if (radio_tune(mhz) < 0) {
         fprintf(stderr, "capture: cannot tune to %d MHz\n", mhz);
         radio_close();
-        capture_close(cap);
+        capture_close(cap, NULL);
         return 1;
     }
     g_flags = flags;
     if (radio_start(antennas, flags) < 0) {
         radio_close();
-        capture_close(cap);
+        capture_close(cap, NULL);
         return 1;
     }
 
@@ -970,9 +983,8 @@ static int run_capture(int argc, char **argv) {
         }
     }
     radio_close();
-    capture_stats_t cs;
-    capture_stats(cap, &cs);
-    if (capture_close(cap) < 0) rc = 1;
+    capture_stats_t cs = { 0 };
+    if (capture_close(cap, &cs) < 0) rc = 1;
     const double dt = (now_us() - start) / 1e6;
     fprintf(stderr, "capture: done in %.2fs | %.1f MB (%.1f MB/s) | %llu frames, %llu dropped\n",
             dt, cs.bytes / (1024.0 * 1024.0), dt > 0 ? cs.bytes / (1024.0 * 1024.0 * dt) : 0.0,
@@ -1132,9 +1144,8 @@ out:
     radio_close();
     dvr_configure(0, 0);
     if (g_capture) {
-        capture_stats_t cs;
-        capture_stats(g_capture, &cs);
-        capture_close(g_capture);
+        capture_stats_t cs = { 0 };
+        capture_close(g_capture, &cs);
         g_capture = NULL;
         fprintf(stderr, "capture: %.1f MB, %llu frames, %llu dropped\n",
                 cs.bytes / (1024.0 * 1024.0), (unsigned long long)cs.frames, (unsigned long long)cs.dropped_frames);

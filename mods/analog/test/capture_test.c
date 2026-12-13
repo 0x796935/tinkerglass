@@ -56,7 +56,7 @@ int main(void)
         CHECK(capture_push(cap, &h, payloads[i]) == 0);
     }
 
-    CHECK(capture_close(cap) == 0);
+    CHECK(capture_close(cap, NULL) == 0);
 
     FILE *fp = fopen(path, "rb");
     CHECK(fp != NULL);
@@ -107,7 +107,7 @@ int main(void)
     capture_stats_t cs;
     capture_stats(cap, &cs);
     CHECK(cs.frames + cs.dropped_frames == 64u);
-    CHECK(capture_close(cap) == 0);
+    CHECK(capture_close(cap, NULL) == 0);
     unlink(path2);
 
     if (fails) return 1;

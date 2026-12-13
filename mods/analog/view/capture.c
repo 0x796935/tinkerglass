@@ -168,7 +168,7 @@ void capture_stats(capture_t *c, capture_stats_t *out)
     pthread_mutex_unlock(&c->mu);
 }
 
-int capture_close(capture_t *c)
+int capture_close(capture_t *c, capture_stats_t *final_stats)
 {
     if (!c) return 0;
     pthread_mutex_lock(&c->mu);
@@ -177,6 +177,7 @@ int capture_close(capture_t *c)
     pthread_mutex_unlock(&c->mu);
 
     pthread_join(c->th, NULL);
+    if (final_stats) *final_stats = c->st;
     const int failed = c->failed;
     if (c->close_fd && c->fd >= 0) close(c->fd);
     pthread_cond_destroy(&c->cv);

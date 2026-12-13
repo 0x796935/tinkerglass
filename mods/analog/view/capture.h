@@ -40,8 +40,9 @@ int capture_push(capture_t *c, const struct iqp_frame_hdr *hdr, const uint8_t *p
 void capture_stats(capture_t *c, capture_stats_t *out);
 
 /* Flushes queued bytes, stops the writer thread, closes the file (unless stdout), and frees `c`.
+ * If `final_stats` is non-NULL, writes the final counters after draining.
  * Returns 0 if no write errors occurred, -1 otherwise. */
-int capture_close(capture_t *c);
+int capture_close(capture_t *c, capture_stats_t *final_stats);
 
 /* Reads one IQP1 frame (any format: PHASE8, IQ44, PH8X2, IQ8X4) into `r`.
  * If `loop` is non-zero, rewinds on EOF and tries once more. Returns 0 on success, -1 on EOF/error. */

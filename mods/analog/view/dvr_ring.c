@@ -28,7 +28,8 @@ dvr_ring_t *dvr_ring_create(int seconds, int fps, uint64_t hold_after_loss_us)
     const size_t cap = (size_t)seconds * (size_t)fps;
     dvr_ring_t *r = calloc(1, sizeof *r);
     if (!r) return NULL;
-    r->frames = calloc(cap, sizeof *r->frames);
+    /* malloc (not calloc) so physical pages are faulted in gradually as frames arrive rather than stalling */
+    r->frames = malloc(cap * sizeof *r->frames);
     if (!r->frames) {
         free(r);
         return NULL;

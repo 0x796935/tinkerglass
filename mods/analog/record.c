@@ -309,7 +309,7 @@ void record_step(int analog, const char *status)
         const int auto_on = H && H->cfg_get && H->cfg_get(NULL, "auto_record", cfg, sizeof cfg) > 0 && cfg[0] == '1';
         if (!auto_on) g_auto_suppressed = 0;
         if (g_auto_pause > 0) g_auto_pause--;
-        const int has_video = !strncmp(status, "state=viewing\n", 14) && strstr(status, "\nvideo=1\n") != NULL;
+        const int has_video = !strncmp(status, "state=viewing\n", 14) && strstr(status, "\nlink=1\n") != NULL && strstr(status, "\nvideo=1\n") != NULL;
         if (g_auto_pause == 0 && record_auto_want(auto_on, analog, has_video, record_runs(), g_auto_suppressed)) {
             g_auto_pause = 20;          /* 5 s backoff if the recorder does not start (e.g. no SD card) */
             record_press(BY_QUICK_BAR, 0);

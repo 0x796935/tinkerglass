@@ -169,7 +169,15 @@
   {#if upd}
     <div class="note info upd">
       <Icon name="sparkle" />
-      <strong>Update available{upd.from !== upd.to ? `: ${upd.from} → ${upd.to}` : ""}</strong>
+      <div style="display: flex; gap: 12px; align-items: center; justify-content: space-between">
+        <div style="display: grid; gap: 4px">
+          <strong>Update available{upd.from !== upd.to ? `: ${upd.from} → ${upd.to}` : ""}</strong>
+          {#if installedMods.length}<span>Review the update and choose a permanent install or a try.</span>{/if}
+        </div>
+        {#if installedMods.length}
+          <button class="primary" onclick={() => update(false)} disabled={!!app.busy}><Icon name="download" size={18} /> Review update</button>
+        {/if}
+      </div>
       {#if upd.changed.length || upd.core}
         <ul class="small">
           {#each upd.changed as c (c.id)}<li>{c.name} {c.from} → {c.to}</li>{/each}
@@ -177,10 +185,7 @@
         </ul>
       {/if}
       {#if upd.gone.length}<span>Not in this version any more{IS_DEV ? "" : ", so the update removes it"}: <strong>{upd.gone.join(", ")}</strong>.</span>{/if}
-      {#if installedMods.length}
-        <span>Review the update and choose a permanent install or a try.</span>
-        <div><button class="primary" onclick={() => update(false)} disabled={!!app.busy}><Icon name="download" size={18} /> Review update</button></div>
-      {:else if IS_DEV}
+      {#if installedMods.length}{:else if IS_DEV}
         <span>Try runs this version until the goggles restart; the installed version comes back afterwards. A persistent update replaces the installed version{app.bootState === "on" ? " and keeps start at power-on" : ""}.</span>
         <div class="row">
           <button class="primary" onclick={() => update(false)} disabled={!!app.busy}><Icon name="download" size={18} /> Update permanently</button>

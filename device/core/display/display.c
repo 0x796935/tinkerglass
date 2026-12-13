@@ -617,6 +617,7 @@ static volatile uint32_t g_ovl_have;         /* the frame the bitmap holds (0: n
 /* UI thread only */
 static void *g_ovl_group, *g_ovl_parent, *g_ovl_raw, *g_ovl_spare;
 static XPoint g_ovl_spare_sz;
+static XRect g_ovl_at;
 
 /* where the pills go, it goes: under a hidden GUI, a busy UI or a popup it would cover what takes
  * the keys (analog's lease shows the GUI, so its picture keeps the card) */
@@ -627,7 +628,10 @@ static int overlay_blocked(void) {
 
 static void overlay_remove(void *arg) {
     popmap *pm = arg;
-    if (g_ovl_group) E.remove(g_ovl_parent, g_ovl_group);   /* the UI's garbage now */
+    if (g_ovl_group && g_ovl_parent) {
+        E.remove(g_ovl_parent, g_ovl_group);   /* the UI's garbage now */
+        E.invalidate(g_ovl_parent, g_ovl_at);
+    }
     g_ovl_group = g_ovl_parent = g_ovl_raw = NULL;
     __atomic_store_n(&g_ovl_have, 0, __ATOMIC_RELAXED);
     munmap(pm->map, pm->len);
@@ -646,47 +650,58 @@ static void overlay_apply(void *arg) {
     /* the worker queued it while the screen was clear; a menu or popup may have come since */
     if (g_ovl_group && (g_ovl_parent != root || overlay_blocked())) {
         E.remove(g_ovl_parent, g_ovl_group);
-        g_ovl_group = g_ovl_raw = NULL;
+        E.invalidate(g_ovl_parent, g_ovl_at);
+        g_ovl_group = g_ovl_parent = g_ovl_raw = NULL;
         __atomic_store_n(&g_ovl_have, 0, __ATOMIC_RELAXED);
     }
     if (overlay_blocked()) goto out;
     tg_popup_rect a = { 0, 0, hd->w, hd->h };
+    void *raw = g_ovl_raw;
+    unsigned char *res = NULL;
+    void *view = NULL, *group = NULL;
+    XPoint sz = { hd->w, hd->h };
     if (!g_ovl_group) {
-        XPoint sz = { hd->w, hd->h }, dl = { 0, 0 };
-        void *raw = g_ovl_spare && g_ovl_spare_sz.x == sz.x && g_ovl_spare_sz.y == sz.y ? g_ovl_spare
-                                                                                         : E.create_bmp(EW_FMT_RGBA, sz, dl, 1);
+        XPoint dl = { 0, 0 };
+        raw = g_ovl_spare && g_ovl_spare_sz.x == sz.x && g_ovl_spare_sz.y == sz.y ? g_ovl_spare
+                                                                                 : E.create_bmp(EW_FMT_RGBA, sz, dl, 1);
         if (raw == g_ovl_spare) g_ovl_spare = NULL;
-        unsigned char *res = raw ? E.new_obj(E.vmt_res_bmp, 0) : NULL;
-        void *view = res ? E.new_obj(E.vmt_image, 0) : NULL;
-        void *group = view ? E.new_obj(E.vmt_group, 0) : NULL;
+        res = raw ? E.new_obj(E.vmt_res_bmp, 0) : NULL;
+        view = res ? E.new_obj(E.vmt_image, 0) : NULL;
+        group = view ? E.new_obj(E.vmt_group, 0) : NULL;
         if (!group || popup_copy(raw, hd, a) < 0) {
             TG_LOG(H, TG_WARN, "overlay: %s", group ? "bitmap not writable" : "no bitmap, view or group");
             if (raw) { g_ovl_spare = raw; g_ovl_spare_sz = sz; }
             __atomic_store_n(&g_ovl_have, seq, __ATOMIC_RELAXED);   /* not again for this frame */
             goto out;
         }
+    } else {
+        a = tg_popup_area(hd, seq, __atomic_load_n(&g_ovl_have, __ATOMIC_RELAXED));
+        if (popup_copy(raw, hd, a) < 0) goto out;
+    }
+    /* torn (the mod wrote meanwhile): the whole of its newest frame, a few times, before anything is drawn; a card
+     * that stays torn is not drawn, and the next frame is copied whole */
+    for (int again = 0; !tg_popup_end(hd, seq); again++) {
+        a = (tg_popup_rect){ 0, 0, hd->w, hd->h };
+        if (again == 3 || !(seq = tg_popup_begin(hd)) || popup_copy(raw, hd, a) < 0) {
+            if (!g_ovl_group) { g_ovl_spare = raw; g_ovl_spare_sz = sz; }
+            __atomic_store_n(&g_ovl_have, 0, __ATOMIC_RELAXED);
+            goto out;
+        }
+    }
+    if (!g_ovl_group) {
+        XRect r = { hd->x, hd->y, hd->x + hd->w, hd->y + hd->h };
         res_wrap(res, raw);
-        E.set_bounds(group, (XRect){ hd->x, hd->y, hd->x + hd->w, hd->y + hd->h });
+        E.set_bounds(group, r);
         E.set_bounds(view, (XRect){ 0, 0, hd->w, hd->h });
         E.set_bitmap(view, res);
         E.add(group, view, 0);
         E.set_enabled(group, 0);
         E.add(root, group, 0);
-        g_ovl_group = group; g_ovl_raw = raw; g_ovl_parent = root;
+        g_ovl_group = group; g_ovl_raw = raw; g_ovl_parent = root; g_ovl_at = r;
         TG_LOG(H, TG_INFO, "overlay shown (%dx%d at %d,%d)", hd->w, hd->h, hd->x, hd->y);
-    } else {
-        a = tg_popup_area(hd, seq, __atomic_load_n(&g_ovl_have, __ATOMIC_RELAXED));
-        if (popup_copy(g_ovl_raw, hd, a) < 0) goto out;
-    }
-    /* torn (the mod wrote meanwhile): the whole of its newest frame, a few times, before anything is drawn; a card
-     * that stays torn is not drawn, and the next frame is copied whole */
-    for (int again = 0; !tg_popup_end(hd, seq); again++) {
-        if (again == 3 || !(seq = tg_popup_begin(hd))) { __atomic_store_n(&g_ovl_have, 0, __ATOMIC_RELAXED); goto out; }
-        a = (tg_popup_rect){ 0, 0, hd->w, hd->h };
-        if (popup_copy(g_ovl_raw, hd, a) < 0) goto out;
     }
     __atomic_store_n(&g_ovl_have, seq, __ATOMIC_RELAXED);
-    E.invalidate(g_ovl_group, (XRect){ a.x0, a.y0, a.x1, a.y1 });
+    E.invalidate(g_ovl_parent, (XRect){ hd->x + a.x0, hd->y + a.y0, hd->x + a.x1, hd->y + a.y1 });
 out:
     __atomic_store_n(&g_ovl_pending, 0, __ATOMIC_RELEASE);
 }

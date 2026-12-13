@@ -295,6 +295,19 @@ export class Store {
     }
     return deleted;
   }
+  /** Removes single bundles; keeps the lookup status so they are not fetched again at once. */
+  deleteBundles(digest: string, ids: string[]) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const id of ids) this.db.prepare("DELETE FROM bundles WHERE digest = ? AND id = ?").run(digest, id);
+      this.invalidateLookup(digest);
+      this.removeUnreferencedBundles(ids);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
   deleteAttestations(digest: string) {
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -411,6 +424,9 @@ export class Store {
   bundleGithubId(digest: string, id: string): number | null {
     const row = this.db.prepare("SELECT github_id FROM bundles WHERE digest = ? AND id = ?").get(digest, id) as unknown as { github_id: number | null } | undefined;
     return row?.github_id ?? null;
+  }
+  allBundles(): { digest: string; id: string }[] {
+    return this.db.prepare("SELECT digest, id FROM bundles ORDER BY digest, id").all() as unknown as { digest: string; id: string }[];
   }
   bundleIds(digest: string): string[] {
     return (this.db.prepare("SELECT id FROM bundles WHERE digest = ? ORDER BY id").all(digest) as unknown as { id: string }[]).map((r) => r.id);

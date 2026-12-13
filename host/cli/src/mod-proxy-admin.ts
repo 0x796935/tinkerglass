@@ -44,7 +44,9 @@ export function proxyUrl(base: string, path: string): string {
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash)
     throw new Error("--url must be an absolute HTTP(S) URL without credentials, query or fragment");
   const prefix = url.pathname.replace(/\/+$/, "");
-  url.pathname = `${prefix}${path}`;
+  const [pathname, query] = path.split("?");
+  url.pathname = `${prefix}${pathname}`;
+  if (query) url.search = query;
   return url.toString();
 }
 
@@ -166,11 +168,19 @@ registerAdmin(`${MOD}proxy attestation add`, {
   body: (a) => parseBundle(required(a, "bundle")),
 });
 
+const LOG_INDEX = /^(0|[1-9]\d{0,15})$/;
+
 registerAdmin(`${MOD}proxy attestation remove`, {
-  summary: "remove all attestations for a cached variant digest",
-  usage: `tg mod proxy attestation remove ${authUsage} --repo=<owner/repo> --tag=<tag> --mod=<id> --sha256=<digest>`,
-  method: "DELETE", scope: CACHE_DELETE_SCOPE, allowed: variantFlags,
-  path: (a) => `${variantPath(a)}/attestations`,
+  summary: "remove attestations: a variant's all or one by Rekor log index, or one by log index alone",
+  usage: `tg mod proxy attestation remove ${authUsage} (--log-index=<n> | --repo=<owner/repo> --tag=<tag> --mod=<id> --sha256=<digest> [--log-index=<n>])`,
+  method: "DELETE", scope: CACHE_DELETE_SCOPE, allowed: [...variantFlags, "log-index"],
+  path: (a) => {
+    const index = a.flags.get("log-index");
+    if (index !== undefined && !LOG_INDEX.test(String(index))) throw new Error("--log-index must be a non-negative integer");
+    if (index !== undefined && !["repo", "tag", "mod", "sha256"].some((flag) => a.flags.has(flag)))
+      return `/attestations/log/${index}`;
+    return `${variantPath(a)}/attestations${index !== undefined ? `?log-index=${index}` : ""}`;
+  },
 });
 
 registerAdmin(`${MOD}proxy drop repo`, {

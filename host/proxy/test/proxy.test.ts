@@ -935,6 +935,33 @@ test("JWT-protected deletes cascade and retain digest data while shared", async 
   } finally { await h.done(); }
 });
 
+test("one attestation is removed by its Rekor log index", async () => {
+  const zip = await archive("1.0.0", "alpha");
+  const digest = await sha256Hex(zip);
+  const h = await harness({ "owner/any-name": [{ tag: "v1.0.0", id: 1, assetId: 11, zip }] },
+    { config: { adminPublicKey: ADMIN_PUBLIC_KEY } });
+  const withLog = (extra: string, logIndex: string) => {
+    const b = bundle(digest, extra);
+    return { ...b, verificationMaterial: { ...b.verificationMaterial, tlogEntries: [{ logIndex }] } };
+  };
+  const del = (query: string) => h.call(`${attestations(digest)}${query}`, { method: "DELETE", headers: { authorization: `Bearer ${DELETE_TOKEN}` } });
+  try {
+    assert.equal((await h.call(`${REPO}/-/releases/v1.0.0`, { method: "POST" })).status, 200);
+    assert.equal((await h.call(attestations(digest), { method: "POST", headers: { authorization: `Bearer ${ADMIN_TOKEN}` },
+      body: JSON.stringify([withLog("a", "123"), withLog("b", "456")]) })).status, 200);
+    const count = async () => ((await (await h.call(attestations(digest))).json()) as { bundles: unknown[] }).bundles.length;
+    assert.equal(await count(), 2);
+    assert.equal((await del("?log-index=abc")).status, 400);
+    assert.equal((await del("?log-index=999")).status, 404);
+    assert.equal((await h.call(`${attestations(digest)}?log-index=123`, { method: "DELETE" })).status, 401);
+    assert.equal((await del("?log-index=123")).status, 204);
+    assert.equal(await count(), 1);
+    assert.ok(!existsSync(join(h.dir, "bundles", bundleId(withLog("a", "123")))));
+    assert.ok(existsSync(join(h.dir, "bundles", bundleId(withLog("b", "456")))));
+    assert.equal((await del("?log-index=123")).status, 404);
+  } finally { await h.done(); }
+});
+
 test("failed variant image cleanup remains retryable after metadata deletion", async () => {
   const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
   const zip = await archive("1.0.0", "alpha", undefined, [{ path: "screenshots/front.png", bytes: image }]);

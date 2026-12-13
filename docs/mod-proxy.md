@@ -75,7 +75,7 @@ The former `POST /repos/<forge>/<path>[?tag=<tag>]` is removed.
 | `GET\|HEAD /repos/<forge>/<path>/-/releases/<tag>/mods/<mod-id>/variants/<sha256>/archive` | the selected zip |
 | `GET /repos/<forge>/<path>/-/releases/<tag>/mods/<mod-id>/variants/<sha256>/attestations` | stored bundles for a cached variant |
 | `POST /repos/<forge>/<path>/-/releases/<tag>/mods/<mod-id>/variants/<sha256>/attestations` | add bundles (needs admin JWT) |
-| `DELETE /repos/<forge>/<path>/-/releases/<tag>/mods/<mod-id>/variants/<sha256>/attestations` | delete all bundles and lookup status for the digest (needs `cache:delete`) |
+| `DELETE /repos/<forge>/<path>/-/releases/<tag>/mods/<mod-id>/variants/<sha256>/attestations[?log-index=<n>]` | delete all bundles and lookup status for the digest, or only the bundles with Rekor log index `n` (needs `cache:delete`; 404 if none match) |
 | `GET /health` | `{ "status": "ok" }` |
 
 The three listing routes read the cache only, including yanked variants. An unknown repository, tag or mod ID returns 404; HEAD has the same status and
@@ -236,7 +236,9 @@ or `--scope=yanks:write` for yank changes. Comma-separate multiple scopes, for e
 (optional JSON body `{ "reason": "..." }`, defaults to
 `yanked`) and DELETE clears it. Missing variants or yanks return 404; successful updates return 200 or 204.
 Parent cache deletions cascade; digest blobs, bundles and lookup status remain while any cached variant references
-the digest. Deleting attestations clears every bundle and lookup status for that digest, shared across variants.
+the digest. Deleting attestations clears every bundle and lookup status for that digest, shared across variants;
+with `--log-index` (the Rekor log index shown on the attestation card) only the matching bundles go and the lookup
+status stays, so a bundle that GitHub also serves can come back with the next lookup.
 Treat the printed token as a secret. Never copy the private key to the proxy. Remove legacy `uploadToken` and
 `TG_PROXY_UPLOAD_TOKEN` settings; the old config key is rejected and the old environment variable now fails proxy startup.
 
@@ -252,7 +254,7 @@ Set `SHA256` to the lowercase 64-character artifact digest before running comman
 ./tg mod proxy attestation add --key=admin-private.pem --url=https://proxy.example \
   --repo=owner/repo --tag=v1.2.3 --mod=example --sha256="$SHA256" --bundle=bundle.json
 ./tg mod proxy attestation remove --token="$TG_PROXY_ADMIN_TOKEN" --url=https://proxy.example \
-  --repo=owner/repo --tag=v1.2.3 --mod=example --sha256="$SHA256"
+  --repo=owner/repo --tag=v1.2.3 --mod=example --sha256="$SHA256" [--log-index=123456]
 ./tg mod proxy drop repo --token="$TG_PROXY_ADMIN_TOKEN" --url=https://proxy.example --repo=owner/repo
 ./tg mod proxy drop release --token="$TG_PROXY_ADMIN_TOKEN" --url=https://proxy.example \
   --repo=owner/repo --tag=v1.2.3

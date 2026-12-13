@@ -7,7 +7,7 @@ import type { ModSource } from "../../core/src/mod/source.ts";
 import { parseAttestationBundle } from "../../core/src/mod/attestation.ts";
 import { verifyAttestation } from "../../core/src/sigstore.ts";
 import { githubMaintainers, TRUST_POLICY } from "../../core/src/mod/trust.ts";
-import { bundleId, canonicalJson, MAX_BUNDLE_BYTES } from "./attest.ts";
+import { bundleId, canonicalJson, logIndexes, MAX_BUNDLE_BYTES } from "./attest.ts";
 import { defaultDir, parseConfig, readConfigFile, type ProxyConfig } from "./config.ts";
 import { attestationsOf, GITHUB_HOST, makeForge, type Forge, type ForgeAsset, type ForgeRelease } from "./forge.ts";
 import { ProxyError } from "./http.ts";
@@ -66,6 +66,8 @@ function jsonResponse(status: number, body: unknown, headers: Record<string, str
     status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers },
   });
 }
+
+const LOG_INDEX = /^(0|[1-9]\d{0,15})$/;
 
 function deletedResponse(): Response {
   return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
@@ -578,7 +580,14 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
     if (!store.release(ref.key, tag).some((row) => row.mod_id === modId && row.sha256 === digest))
       throw new ProxyError(404, "mod variant not found");
     if (request.method === "DELETE") {
-      store.deleteAttestations(digest);
+      const index = new URL(request.url).searchParams.get("log-index");
+      if (index === null) store.deleteAttestations(digest);
+      else {
+        if (!LOG_INDEX.test(index)) throw new ProxyError(400, "invalid log index");
+        const ids = store.bundleIds(digest).filter((id) => logIndexes(store.readBundle(id)).includes(index));
+        if (!ids.length) throw new ProxyError(404, "attestation not found");
+        store.deleteBundles(digest, ids);
+      }
       return deletedResponse();
     }
     if (request.method === "GET") {
@@ -611,6 +620,23 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
       throw new ProxyError(410, "release yanked");
     if (fresh.length) store.addBundles(digest, fresh);
     return jsonResponse(200, attestationSet(digest));
+  }
+
+  /** Removes the bundles with a Rekor log index from every digest; needs no variant. */
+  async function logIndexRoute(request: Request, index: string): Promise<Response> {
+    allow(request, ["DELETE"]);
+    if (!LOG_INDEX.test(index)) throw new ProxyError(400, "invalid log index");
+    if (config.adminPublicKey === undefined) throw new ProxyError(404, "admin operations are disabled");
+    if (!bearer(request, CACHE_DELETE_SCOPE)) throw new ProxyError(401, "invalid admin token");
+    const byDigest = new Map<string, string[]>();
+    for (const { digest, id } of store.allBundles()) {
+      let found: string[];
+      try { found = logIndexes(store.readBundle(id)); } catch { continue; }
+      if (found.includes(index)) byDigest.set(digest, [...(byDigest.get(digest) ?? []), id]);
+    }
+    if (!byDigest.size) throw new ProxyError(404, "attestation not found");
+    for (const [digest, ids] of byDigest) store.deleteBundles(digest, ids);
+    return deletedResponse();
   }
 
   async function yankRoute(request: Request, ref: Ref, tag: string, modId: string, digest: string): Promise<Response> {
@@ -670,6 +696,9 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
         if (segments.length !== 1) break;
         allow(request, ["GET", "HEAD"]);
         return jsonResponse(200, { status: "ok" });
+      case "attestations":
+        if (segments.length !== 3 || segments[1] !== "log") break;
+        return logIndexRoute(request, segments[2]);
       case "repos":
         if (segments.length === 1) {
           allow(request, ["GET"]);

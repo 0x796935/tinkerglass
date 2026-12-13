@@ -643,10 +643,14 @@
       "delete": {
         "operationId": "deleteAttestations",
         "summary": "Delete cached attestations for a digest",
-        "description": "Removes every stored bundle and the last GitHub lookup status for the digest. The collection is shared across variants with the same digest; the addressed variant must be cached.",
+        "description": "Removes every stored bundle and the last GitHub lookup status for the digest. With log-index, removes only the bundles whose Rekor transparency log entry has that index and keeps the lookup status. The collection is shared across variants with the same digest; the addressed variant must be cached.",
         "security": [{ "AdminJWT": [] }],
+        "parameters": [
+          { "name": "log-index", "in": "query", "required": false, "schema": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,15})$" } }
+        ],
         "responses": {
           "204": { "$ref": "#/components/responses/Deleted" },
+          "400": { "$ref": "#/components/responses/Error" },
           "401": { "$ref": "#/components/responses/Error" },
           "404": { "$ref": "#/components/responses/Error" },
           "default": { "$ref": "#/components/responses/Error" }

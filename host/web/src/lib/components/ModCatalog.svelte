@@ -105,9 +105,23 @@
       (choice) => choice.source.url === mod.source.url && choice.id === mod.id,
     );
   }
+  // a local build counts as chosen when picked, or when it is installed and nothing else replaces it
+  function localActive(id: string): boolean {
+    return (
+      selectedLocal.includes(id) ||
+      (installed.some((mod) => mod.id === id && !!mod.local) &&
+        !removed.includes(id) &&
+        !selected.some((key) => key.endsWith(`\0${id}`)))
+    );
+  }
+  function toggleLocalItem(id: string) {
+    if (!selectedLocal.includes(id) && localActive(id))
+      onselectInstalled?.(id, true);
+    else onselectLocal?.(id);
+  }
   function chooseVersion(mod: KnownMod) {
     variants = { ...variants, [modSelectionKey(mod)]: modVariantKey(mod) };
-    if (selectedLocal.includes(mod.id)) onselect?.(mod, false);
+    if (localActive(mod.id)) onselect?.(mod, false);
     else onversion?.(mod);
   }
   // installed before the marketplace: replaced by the same mod's release, or removed
@@ -147,6 +161,7 @@
                   !remote.some((item) => item.id === mod.id) &&
                   !localMods.some((item) => item.id === mod.id)
                 : app.allowUntrusted &&
+                  !(mod.local && localMods.some((item) => item.id === mod.id)) &&
                   !permitted.some(
                     (item) =>
                       item.id === mod.id &&
@@ -184,7 +199,8 @@
         ? availableUpdates(previous, versionsFor(item.mod))
         : [];
       return updates.length === 1 &&
-        selectedVariants[modSelectionKey(item.mod)] !== modVariantKey(updates[0])
+        selectedVariants[modSelectionKey(item.mod)] !==
+          modVariantKey(updates[0])
         ? [updates[0]]
         : [];
     }),
@@ -282,14 +298,14 @@
     const id = item.mod.id;
     const other = (key: string | null) =>
       selected.some((value) => value !== key && value.endsWith(`\0${id}`));
-    if (item.kind === "local") return selectedLocal.includes(id);
+    if (item.kind === "local") return localActive(id);
     if (item.kind === "installed")
       return (
         !removed.includes(id) && !selectedLocal.includes(id) && !other(null)
       );
     const key = modSelectionKey(item.mod);
     return (
-      (!!item.local && selectedLocal.includes(id)) ||
+      (!!item.local && localActive(id)) ||
       selected.includes(key) ||
       (!!installedVariants[key] &&
         !removed.includes(id) &&
@@ -326,10 +342,10 @@
       (entry) => itemSelected(entry) !== select,
     )) {
       const id = item.mod.id;
-      if (item.kind === "local") onselectLocal?.(id);
+      if (item.kind === "local") toggleLocalItem(id);
       else if (item.kind === "installed")
         onselectInstalled?.(id, itemSelected(item));
-      else if (item.local && selectedLocal.includes(id)) onselectLocal?.(id);
+      else if (item.local && localActive(id)) toggleLocalItem(id);
       else onselect?.(item.mod, itemSelected(item));
     }
   }
@@ -364,8 +380,8 @@
 </script>
 
 <p class="small muted">
-  Every mod lives in its own repository; open a title for details and manifest. By default, only mods built in the
-  {TRUST_POLICY.org} organization or trusted by maintainers are shown.
+  Each mod lives in its own repository. Only mods from the {TRUST_POLICY.org} organization
+  or trusted by maintainers are shown by default.
 </p>
 {#if browseAllWhenDisconnected && !firmwareVersion}<p class="small muted">
     Connect goggles to filter by firmware compatibility.
@@ -502,10 +518,10 @@
             id={item.mod.id}
             manifest={item.mod.manifest}
             local
-            selected={selectedLocal.includes(item.mod.id)}
+            selected={localActive(item.mod.id)}
             versions={versionOptions([], () => false, item.mod)}
             versionValue={LOCAL_VERSION}
-            migration={migration(item, selectedLocal.includes(item.mod.id))}
+            migration={migration(item, localActive(item.mod.id))}
             detailHref={resolve(
               "/mod/local/[[dir]]",
               item.mod.directory
@@ -514,7 +530,7 @@
             )}
             {disabled}
             onselect={onselectLocal
-              ? () => onselectLocal?.(item.mod.id)
+              ? () => toggleLocalItem(item.mod.id)
               : undefined}
           />
         {:else if item.kind === "installed"}
@@ -540,8 +556,7 @@
           {@const updates = previous
             ? availableUpdates(previous, versionsFor(item.mod))
             : []}
-          {@const localSelected =
-            !!item.local && selectedLocal.includes(item.mod.id)}
+          {@const localSelected = !!item.local && localActive(item.mod.id)}
           {@const isSelected = itemSelected(item)}
           <AvailableMod
             id={item.mod.id}
@@ -583,7 +598,7 @@
             selected={isSelected}
             {disabled}
             onselect={localSelected
-              ? () => onselectLocal?.(item.mod.id)
+              ? () => toggleLocalItem(item.mod.id)
               : onselect
                 ? () => onselect?.(item.mod, isSelected)
                 : undefined}

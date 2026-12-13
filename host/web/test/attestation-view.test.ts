@@ -10,6 +10,7 @@ test("SLSA provenance and certificate claims become a readable view", async () =
   const statement = decodeStatement(set.bundles[0]);
   const verdict = await verifyAttestation(set.bundles[0], set.sha256);
   assert.equal(predicateLabel(statement.predicateType), "Build provenance");
+  assert.equal(predicateLabel("https://tinkerglass.org/attestation/vouch/v1"), "Maintainer vouch");
   const view = provenanceView(statement, verdict.identity);
   assert.deepEqual(view.repo, { name: "stv0g/tinkerglass-mod-doom", url: "https://github.com/stv0g/tinkerglass-mod-doom" });
   assert.equal(view.ref?.name, "v0.8.1");

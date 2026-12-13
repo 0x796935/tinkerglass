@@ -10,7 +10,17 @@ export function predicateLabel(type: string | undefined): string {
     case "https://slsa.dev/provenance/v0.2": return "Build provenance";
     case "https://spdx.dev/Document": return "SBOM (SPDX)";
     case "https://cyclonedx.org/bom": return "SBOM (CycloneDX)";
+    case "https://tinkerglass.org/attestation/vouch/v1": return "Maintainer vouch";
     default: return type ?? "Attestation";
+  }
+}
+
+export function predicateNote(type: string | undefined): string | undefined {
+  switch (type) {
+    case "https://slsa.dev/provenance/v1":
+    case "https://slsa.dev/provenance/v0.2": return "Where and how this archive was built.";
+    case "https://tinkerglass.org/attestation/vouch/v1": return "A person signed in with their own account and vouched for this archive.";
+    default: return undefined;
   }
 }
 

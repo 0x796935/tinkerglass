@@ -4,7 +4,7 @@
   import { loadAttestations } from "#web/mod-proxy.ts";
   import { decodeStatement, type AttestationStatement, type AttestationVerdict } from "#core/sigstore.ts";
   import { assessBundle, TRUST_LABELS, type TrustRole } from "#core/mod/trust.ts";
-  import { predicateLabel, provenanceView } from "#web/attestation-view.ts";
+  import { predicateLabel, predicateNote, provenanceView } from "#web/attestation-view.ts";
   import { highlightJson } from "#web/json-highlight.ts";
   import type { ModSource } from "#core/mod/source.ts";
 
@@ -48,6 +48,15 @@
       {@const view = provenanceView(statement, verdict.identity)}
       <article class="att" class:failed={!verdict.verified}>
         <header>
+          <div class="title">
+            <h3>{predicateLabel(statement.predicateType)}</h3>
+            {#if predicateNote(statement.predicateType)}<span class="when">{predicateNote(statement.predicateType)}</span>{/if}
+            {#if verdict.signedAt}<span class="when">Signed <time datetime={verdict.signedAt.toISOString()}>{when(verdict.signedAt)}</time></span>{/if}
+          </div>
+          {#if repoUrl}<a class="gh" href={githubId ? `${repoUrl}/attestations/${githubId}` : `${repoUrl}/attestations`}
+            title={githubId ? "Open this attestation on GitHub" : "Open the repository's attestations on GitHub"}><Icon name="github" size={14} /> View on GitHub ↗</a>{/if}
+        </header>
+        <div class="status">
           {#if verdict.verified}
             <span class="verdict ok" title="Signature, certificate chain and transparency log verified">
               <VerifiedBadge size={14} /> Verified
@@ -55,12 +64,9 @@
           {:else}
             <span class="verdict bad"><Icon name="alert" size={14} /> Not verified</span>
           {/if}
-          <h3>{predicateLabel(statement.predicateType)}</h3>
           {#each roles as role (role)}<span class="verdict ok">{TRUST_LABELS[role]}</span>{/each}
           {#if verdict.verified && !roles.length}<span class="verdict bad" title="Valid signature, but not by this repository's workflow, the organization or a maintainer">Unrecognized signer</span>{/if}
-          {#if repoUrl}<a class="gh" href={githubId ? `${repoUrl}/attestations/${githubId}` : `${repoUrl}/attestations`}
-            title={githubId ? "Open this attestation on GitHub" : "Open the repository's attestations on GitHub"}><Icon name="github" size={14} /> View on GitHub ↗</a>{/if}
-        </header>
+        </div>
         {#if !verdict.verified}<p class="reason" role="alert">{verdict.error}</p>{/if}
 
         <div class="panes">
@@ -83,7 +89,7 @@
           {/if}
 
           {#each statement.subjects as subject}
-            <section class="pane">
+            <section class="pane wide">
               <h4>Subject</h4>
               {#if archiveUrl && subject.sha256 === digest}<a class="ref" href={archiveUrl} title="Download"><Icon name="file" size={16} /> {subject.name ?? "archive"}</a>
               {:else}<span class="ref"><Icon name="file" size={16} /> {subject.name ?? "archive"}</span>{/if}
@@ -115,7 +121,6 @@
               <div class="chips">
                 {#if view.signer}<span class="chip" title="Version (commit or tag) of the signing workflow"><span class="kind">version</span> <span class="mono">{view.signer.version.length > 20 ? view.signer.version.slice(0, 7) : view.signer.version}</span></span>{/if}
                 {#if view.issuer}<span class="chip" title="Identity provider that vouched for the signer"><span class="kind">issuer</span> {view.issuer}</span>{/if}
-                {#if verdict.signedAt}<span class="chip"><span class="kind">signed</span> <time datetime={verdict.signedAt.toISOString()}>{when(verdict.signedAt)}</time></span>{/if}
                 {#if verdict.logIndex !== undefined}<a class="chip" href={`https://search.sigstore.dev/?logIndex=${verdict.logIndex}`}
                   title="Look up the signature in the Rekor transparency log"><span class="kind">log</span> {verdict.logIndex} ↗</a>{/if}
               </div>
@@ -135,15 +140,19 @@
 <style>
   .att { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); min-width: 0; }
   .att.failed { border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
-  header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  h3 { font-size: 15px; }
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; }
+  .title { display: grid; gap: 2px; min-width: 0; }
+  h3 { margin: 0; font-size: 16px; }
+  .when { color: var(--muted); font-size: 12.5px; }
+  .status { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .verdict { display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; }
   .verdict.ok { background: var(--ok-soft); color: var(--ok); }
   .verdict.bad { background: var(--warn-soft); color: var(--warn); }
-  .gh { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: var(--accent); font-size: 12.5px; font-weight: 600; text-decoration: none; }
+  .gh { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-size: 12.5px; font-weight: 600; text-decoration: none; }
   .gh:hover { text-decoration: underline; }
   .reason { margin: 0; color: var(--warn); font-size: 13px; }
-  .panes { display: grid; gap: 10px; }
+  .panes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px; }
+  .pane.wide { grid-column: 1 / -1; }
   .pane { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 12px 14px; border-radius: var(--r-sm); background: var(--surface-2); }
   h4 { margin: 0; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; }
   .ref { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }

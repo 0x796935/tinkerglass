@@ -9,7 +9,7 @@
   import ModFacts from "./ModFacts.svelte";
   import VersionSelect from "./VersionSelect.svelte";
 
-  let { id, manifest, version, source, tag, versions = [], versionValue = "", onversion, stars = null, downloads = null, attestations = null, trust, migration, yanked, local = false, selected = false, disabled = false, onselect, detailHref, children }: {
+  let { id, manifest, version, source, tag, versions = [], versionValue = "", onversion, stars = null, downloads = null, attestations = null, trust, migration, yanked, update, local = false, selected = false, disabled = false, onselect, detailHref, children }: {
     id: string;
     manifest?: Manifest;
     version?: string;
@@ -25,6 +25,8 @@
     /** an install from before the marketplace: what happens to it */
     migration?: "migrate" | "remove" | "unlisted";
     yanked?: string;
+    /** a newer release of this installed mod: its version, and whether it is chosen */
+    update?: { version: string; chosen: boolean };
     local?: boolean;
     selected?: boolean;
     disabled?: boolean;
@@ -37,7 +39,7 @@
   const name = $derived(manifest?.name ?? id);
 </script>
 
-<article class="available" class:selected>
+<article class="available" class:selected class:update={!!update}>
   <div class="top">
     <span class="mod-icon"><Icon name={icon} size={22} /></span>
     <div class="heading">
@@ -56,7 +58,9 @@
   {#if manifest}
     <p class="summary">{manifest.summary}</p>
     <div class="meta">
-    <VersionSelect options={versions} value={versionValue} onchange={onversion} {disabled} />
+    <VersionSelect options={versions} value={versionValue} onchange={onversion} {disabled}>
+      {#snippet note()}{#if update}<span class="badge">{update.chosen ? `updating to ${update.version}` : `${update.version} available`}</span>{/if}{/snippet}
+    </VersionSelect>
     <ModFacts {manifest} {source} {tag} {stars} {downloads} {attestations} {trust} />
     </div>
   {:else}
@@ -83,7 +87,9 @@
     border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow);
     overflow-wrap: anywhere; transition: border-color 0.15s, box-shadow 0.15s; }
   .available:hover { border-color: var(--line-strong); }
+  .badge { padding: 1px 6px; line-height: 1.2; border-radius: 5px; background: #f28c28; color: #1f1100; font-size: 11px; font-weight: 700; }
   .available.selected { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); }
+  .available.update { border-color: color-mix(in srgb, #f28c28 70%, var(--line)); background: color-mix(in srgb, #f28c28 7%, var(--surface)); }
   .top { display: flex; align-items: flex-start; gap: 12px; }
   .mod-icon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 12px;
     color: var(--accent); background: var(--accent-soft); }

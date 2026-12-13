@@ -176,6 +176,20 @@
         )
       : undefined;
   }
+  // updates not chosen yet: one release each, only where the update is unambiguous
+  const pendingUpdates = $derived(
+    available.flatMap((item) => {
+      if (item.kind !== "remote" || !onversion) return [];
+      const previous = previousOf(item);
+      const updates = previous
+        ? availableUpdates(previous, versionsFor(item.mod))
+        : [];
+      return updates.length === 1 &&
+        selectedVariants[modSelectionKey(item.mod)] !== modVariantKey(updates[0])
+        ? [updates[0]]
+        : [];
+    }),
+  );
   function matchesState(
     item: ListedMod,
     state: "installed" | "updates",
@@ -434,6 +448,16 @@
           {selectedCount}
           {selectedCount === 1 ? "mod" : "mods"} selected
         </span>{/if}
+      {#if pendingUpdates.length}
+        <button
+          type="button"
+          class="tool orange"
+          {disabled}
+          onclick={() => pendingUpdates.forEach(chooseVersion)}
+        >
+          <Icon name="download" size={16} /> Update all ({pendingUpdates.length})
+        </button>
+      {/if}
     </div>
     <div class="actions">
       {#if filtered}
@@ -551,6 +575,12 @@
             }}
             detailHref={`${resolve("/mod/[host]/[owner]/[repo]/[tag]", { host: new URL(item.mod.source.url).hostname, owner: item.mod.source.owner, repo: item.mod.source.repo, tag: item.mod.tag })}?mod=${encodeURIComponent(item.mod.id)}&sha256=${item.mod.sha256}`}
             yanked={item.mod.yanked}
+            update={updates.length
+              ? {
+                  version: updates[0].version,
+                  chosen: selectedVariants[key] === modVariantKey(updates[0]),
+                }
+              : undefined}
             selected={isSelected}
             {disabled}
             onselect={localSelected
@@ -717,5 +747,16 @@
   .update {
     display: grid;
     gap: 8px;
+  }
+  .orange {
+    background: #f28c28;
+    border-color: transparent;
+    color: #1f1100;
+    font-weight: 700;
+  }
+  .orange:hover:not(:disabled) {
+    background: #f59b45;
+    border-color: transparent;
+    color: #1f1100;
   }
 </style>

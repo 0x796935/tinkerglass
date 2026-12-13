@@ -118,6 +118,8 @@ static int rate_change(void *rm, int start, int standard, int idle, int pending)
 }
 
 static volatile int g_ours;             /* started while analog */
+static volatile int g_auto_suppressed;  /* user manually stopped recording in this analog session */
+static int g_auto_pause;                /* worker backoff rounds after an auto-start attempt */
 
 #define REC_FIELD_NTSC (1001 / 60000.0)
 #define REC_FIELD_PAL  (1 / 50.0)
@@ -153,6 +155,11 @@ int record_wanted(int trigger, int long_press, int running)
     return !running;
 }
 
+int record_auto_want(int auto_on, int analog, int has_video, int running, int user_stopped)
+{
+    return auto_on && analog && has_video && !running && !user_stopped;
+}
+
 static int state(void) { return R.get ? R.state(R.get()) : IDLE; }
 int record_runs(void) { int s = state(); return s == STARTING || s == RECORDING; }
 
@@ -186,7 +193,10 @@ int record_press(int trigger, int long_press)
     }
     int r = want ? R.start(R.get()) : R.stop(R.get());
     if (r && want) F_SET(F.pending, 0);
-    if (r == 0) g_ours = want;
+    if (r == 0) {
+        g_ours = want;
+        g_auto_suppressed = !want;
+    }
     /* a start that never began recording is replaced; one whose files wait for their times is not */
     if (r == 0 && want && (!F_GET(F.armed) || (!F_GET(F.seen) && !F_GET(F.t1)))) {
         F_SET(F.seen, 0); F_SET(F.t1, 0); F_SET(F.t0, now_ns(CLOCK_MONOTONIC)); F_SET(F.real0, now_ns(CLOCK_REALTIME) / 1000000000);
@@ -294,7 +304,21 @@ void record_step(int analog, const char *status)
     F_SET(F.standard, analog && standard ? (pal ? RECORD_PAL : RECORD_NTSC) : 0);
     if (rm) rate_step(rm);
     if (rm && F_GET(F.armed)) retime_step(rm);
-    if (analog || !g_ours) return;
+    if (analog && rm && status) {
+        char cfg[8] = "";
+        const int auto_on = H && H->cfg_get && H->cfg_get(NULL, "auto_record", cfg, sizeof cfg) > 0 && cfg[0] == '1';
+        if (!auto_on) g_auto_suppressed = 0;
+        if (g_auto_pause > 0) g_auto_pause--;
+        const int has_video = !strncmp(status, "state=viewing\n", 14) && strstr(status, "\nvideo=1\n") != NULL;
+        if (g_auto_pause == 0 && record_auto_want(auto_on, analog, has_video, record_runs(), g_auto_suppressed)) {
+            g_auto_pause = 20;          /* 5 s backoff if the recorder does not start (e.g. no SD card) */
+            record_press(BY_QUICK_BAR, 0);
+        }
+    }
+    if (analog) return;
+    g_auto_suppressed = 0;
+    g_auto_pause = 0;
+    if (!g_ours) return;
     g_ours = 0;
     if (!record_runs()) return;
     const int r = R.stop(R.get());

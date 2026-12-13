@@ -452,7 +452,10 @@ static void popup_remove(void *arg) {
     popmap *pm = arg;
     if (pm == g_pop_pm) {
         popup_ack(0);
-        if (g_pop_group && g_pop_parent) E.remove(g_pop_parent, g_pop_group);
+        if (g_pop_group && g_pop_parent) {
+            E.remove(g_pop_parent, g_pop_group);
+            E.invalidate(g_pop_parent, g_pop_at);
+        }
         g_slide_t0 = -1;
         /* the group, the view, its ResourcesBitmap and the bitmap are the UI's garbage now */
         g_pop_group = g_pop_view = g_pop_raw = NULL;
@@ -837,21 +840,27 @@ static void *badge_card(void *root) {
 
 static void badge_apply(void *arg) {
     (void)arg;
+    const XRect br = { TG_STATUS_BADGE_X, TG_STATUS_BADGE_Y,
+                       TG_STATUS_BADGE_X + TG_STATUS_BADGE_W, TG_STATUS_BADGE_Y + TG_STATUS_BADGE_H };
     void *root = __atomic_load_n(&g_root, __ATOMIC_RELAXED);
     int show = g_badge_job.state.n && !badge_blocked() && __atomic_load_n(&g_badge_mode, __ATOMIC_RELAXED) != BADGE_SHOW_OFF;
     if (g_badge_group && (!show || g_badge_parent != root)) {
         E.remove(g_badge_parent, g_badge_group);
+        E.invalidate(g_badge_parent, br);
         g_badge_group = g_badge_raw = g_badge_parent = NULL;
         g_badge_drawn.n = 0;
     }
     int ok = !show;
     if (show && g_badge_group) {
         ok = badge_copy(g_badge_raw) == 0;
-        if (ok) E.invalidate(g_badge_group, (XRect){0, 0, TG_STATUS_BADGE_W, TG_STATUS_BADGE_H});
+        if (ok) E.invalidate(g_badge_parent, br);
     } else if (show && root && ew_load() > 0 && E.set_enabled) {
         g_badge_group = badge_card(root);
         ok = g_badge_group != NULL;
-        if (ok) g_badge_parent = root;
+        if (ok) {
+            g_badge_parent = root;
+            E.invalidate(g_badge_parent, br);
+        }
     }
     if (show && ok) g_badge_drawn = g_badge_job.state;
     __atomic_store_n(&g_badge_pending, 0, __ATOMIC_RELEASE);

@@ -9,7 +9,7 @@
   import ModFacts from "./ModFacts.svelte";
   import VersionSelect from "./VersionSelect.svelte";
 
-  let { id, manifest, version, source, tag, versions = [], versionValue = "", onversion, stars = null, downloads = null, attestations = null, trust, yanked, local = false, selected = false, disabled = false, onselect, detailHref, children }: {
+  let { id, manifest, version, source, tag, versions = [], versionValue = "", onversion, stars = null, downloads = null, attestations = null, trust, migration, yanked, local = false, selected = false, disabled = false, onselect, detailHref, children }: {
     id: string;
     manifest?: Manifest;
     version?: string;
@@ -22,6 +22,8 @@
     downloads?: number | null;
     attestations?: number | null;
     trust?: ModTrust;
+    /** an install from before the marketplace: what happens to it */
+    migration?: "migrate" | "remove" | "unlisted";
     yanked?: string;
     local?: boolean;
     selected?: boolean;
@@ -62,6 +64,15 @@
     {#if version}<div class="facts"><span class="fact">v{version}</span></div>{/if}
   {/if}
 
+  {#if migration}
+    <p class="migration" class:warn={migration !== "migrate"} role="status">
+      <Icon name={migration === "migrate" ? "refresh" : "alert"} size={14} />
+      {migration === "migrate" ? "Will be migrated to this marketplace release"
+        : migration === "remove" ? "Will be removed"
+        : "Not in the marketplace: unselect it to remove it"}
+    </p>
+  {/if}
+
   {#if yanked !== undefined}<p class="yanked" role="alert">Yanked{yanked ? `: ${yanked}` : ""}</p>{/if}
 
   {@render children?.()}
@@ -99,6 +110,8 @@
   .meta { display: grid; gap: 14px; margin-top: auto; }
   .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .fact { padding: 4px 9px; border-radius: 6px; background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 600; }
+  .migration { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600; }
+  .migration.warn { background: var(--warn-soft); color: var(--warn); }
   .yanked { padding: 10px 12px; border-radius: var(--r-sm); background: var(--bad-soft); color: var(--bad); font-size: 13px; }
   @media (max-width: 600px) {
     .available { padding: 16px; }

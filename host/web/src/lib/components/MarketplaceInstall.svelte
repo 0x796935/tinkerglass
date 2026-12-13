@@ -4,7 +4,7 @@
   import { fitsRamInstall } from "#core/plan.ts";
   import type { KnownMod } from "#core/mod/proxy.ts";
   import type { InstalledMods } from "#core/mod/installed.ts";
-  import { marketplaceSelection, modSelectionKey, modVariantKey } from "#web/mod-catalog.ts";
+  import { isLegacyMod, marketplaceSelection, modSelectionKey, modVariantKey } from "#web/mod-catalog.ts";
   import AddRepository from "./AddRepository.svelte";
   import ModCatalog from "./ModCatalog.svelte";
   import ErrorNote from "./ErrorNote.svelte";
@@ -115,6 +115,9 @@
     <div class="section-heading">
       <div><h3 id="marketplace-heading">Available mods</h3><p class="small muted">Browse available mods or add your own.</p></div>
     </div>
+    {#if installed.some(isLegacyMod)}
+      <p class="note info">Some installed mods predate the marketplace. Each one is selected with the release of the same mod and will be migrated to it; unselect a mod to remove it instead.</p>
+    {/if}
     {#if installed.length && !app.allowUntrusted}
       <p class="small muted">Untrusted or unavailable installed mods are hidden. Enable untrusted mods in Developer settings to manage them.</p>
     {/if}
@@ -149,10 +152,10 @@
   <section class="card options" aria-labelledby="review-heading">
     <div><h3 id="review-heading">Review changes</h3><p class="small muted">Check the exact plan before anything is installed.</p></div>
     {#if selectedLocal.length}<p class="small muted">Local checkouts can only be tried until restart.</p>{/if}
-    <div class="row">
+    {#if !preview}<div class="row">
       <button class="primary" onclick={prepare} disabled={busy || adding || !!app.busy || snapshotLoading || !!snapshotError}>Preview changes</button>
       {#if app.status?.installed}<button class="ghost" onclick={() => { app.screen = "overview"; }} disabled={busy || adding || !!app.busy}>Cancel</button>{/if}
-    </div>
+    </div>{/if}
     {#if error}<ErrorNote title="Could not prepare the preview" text={error} ondismiss={() => { error = ""; }} scroll />{/if}
     {#if preview}
     {#if preview.downgrade}
@@ -164,8 +167,9 @@
     {#if preview.snapshot?.ram}<ErrorNote title="Temporary install active" text="End the temporary install and preview again before installing persistently." />{/if}
     {#if !fitsRamInstall(preview.prepared.plan)}<ErrorNote title="Too large for a temporary install" text="This plan exceeds the RAM install size limit." />{/if}
     <div class="row">
-      {#if !preview.localBuild}<button class:danger={!!preview.downgrade} onclick={() => apply(false)} disabled={busy || adding || !!app.busy || !!app.legacy?.running || !!preview.snapshot?.ram}>{preview.downgrade ? "Downgrade permanently" : "Install this plan"}</button>{/if}
+      {#if !preview.localBuild}<button class:primary={!preview.downgrade} class:danger={!!preview.downgrade} onclick={() => apply(false)} disabled={busy || adding || !!app.busy || !!app.legacy?.running || !!preview.snapshot?.ram}>{preview.downgrade ? "Downgrade permanently" : "Install this plan"}</button>{/if}
       <button onclick={() => apply(true)} disabled={busy || adding || !!app.busy || !!app.legacy?.running || !fitsRamInstall(preview.prepared.plan)}>Try until restart</button>
+      <button class="ghost" onclick={() => { preview = null; }} disabled={busy || !!app.busy}>Cancel</button>
     </div>
     {/if}
     {#if app.claimError !== null}<UsbClaimNote scroll />{/if}

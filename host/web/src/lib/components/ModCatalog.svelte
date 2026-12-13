@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { resolve } from "$app/paths";
   import { app } from "#web/app.svelte.ts";
   import { device } from "#core/contract.ts";
   import type { Manifest, ModMaturity } from "#core/mod/manifest.ts";
   import type { InstalledMod } from "#core/mod/installed.ts";
   import { listKnownMods, type CatalogMod, type KnownMod } from "#web/mod-proxy.ts";
-  import { availableUpdates, catalogChoices, catalogReleases, compatibleManifest, filterMods, isInstalledRelease, modSelectionKey, modVariantKey, versionOptions, LOCAL_VERSION, type ListedMod } from "#web/mod-catalog.ts";
+  import { availableUpdates, catalogChoices, catalogReleases, compatibleManifest, filterMods, isInstalledRelease, isLegacyMod, modSelectionKey, modVariantKey, versionOptions, LOCAL_VERSION, type ListedMod } from "#web/mod-catalog.ts";
   import AvailableMod from "./AvailableMod.svelte";
   import { TRUST_POLICY, type TrustRole } from "#core/mod/trust.ts";
   import ErrorNote from "./ErrorNote.svelte";
@@ -47,6 +47,8 @@
     if (selectedLocal.includes(mod.id)) onselect?.(mod, false);
     else onversion?.(mod);
   }
+  // installed before the marketplace: replaced by the same mod's release, or removed
+  const legacyIds = $derived(new Set(installed.filter(isLegacyMod).map((mod) => mod.id)));
   const available = $derived.by<ListedMod[]>(() => {
     const localMods = locals.filter((mod) => app.allowUntrusted && !!mod.manifest && compatibleManifest(mod.manifest, device.platform, firmwareVersion, browseAllWhenDisconnected, sdk));
     const remote = !loading && !error ? catalogReleases(choices, { ...variants, ...installedVariants, ...selectedVariants }) : [];
@@ -54,9 +56,11 @@
       // a local checkout of a listed mod is one more version in that mod's dropdown
       ...localMods.filter((mod) => !remote.some((item) => item.id === mod.id))
         .map((mod): ListedMod => ({ kind: "local", mod })),
-      ...(app.allowUntrusted && onselectInstalled ? installed.filter((mod) => !permitted.some((item) =>
-        item.id === mod.id && item.source.url === mod.release?.identity.source &&
-        item.tag === mod.release.identity.tag && item.sha256 === mod.release.identity.sha256))
+      ...(onselectInstalled ? installed.filter((mod) => isLegacyMod(mod)
+        ? !loading && !remote.some((item) => item.id === mod.id) && !localMods.some((item) => item.id === mod.id)
+        : app.allowUntrusted && !permitted.some((item) =>
+          item.id === mod.id && item.source.url === mod.release?.identity.source &&
+          item.tag === mod.release.identity.tag && item.sha256 === mod.release.identity.sha256))
         .map((mod): ListedMod => ({ kind: "installed", mod })) : []),
       ...remote.map((mod): ListedMod => ({ kind: "remote", mod, local: localMods.find((item) => item.id === mod.id) })),
     ];
@@ -67,7 +71,7 @@
   }
   function matchesState(item: ListedMod, state: "installed" | "updates"): boolean {
     if (state === "installed")
-      return item.kind === "installed" || !!previousOf(item) || item.kind === "local" && installed.some((mod) => mod.id === item.mod.id);
+      return item.kind === "installed" || !!previousOf(item) || item.kind === "remote" && legacyIds.has(item.mod.id) || item.kind === "local" && installed.some((mod) => mod.id === item.mod.id);
     const previous = previousOf(item);
     return item.kind === "remote" && !!previous && availableUpdates(previous, versionsFor(item.mod)).length > 0;
   }
@@ -79,6 +83,20 @@
   });
   const visible = $derived(filterMods(stateFiltered, query, "all", status, sort, "all", trust));
   const filtered = $derived(!!query.trim() || origin.length > 0 || status.length > 0 || trust.length > 0);
+  // a legacy mod starts out migrating to its marketplace release (once, so unselecting it sticks)
+  const preselected = new Set<string>();
+  $effect(() => {
+    if (!onselect || loading || error) return;
+    for (const item of available) {
+      if (item.kind !== "remote" || !legacyIds.has(item.mod.id) || preselected.has(item.mod.id)) continue;
+      preselected.add(item.mod.id);
+      untrack(() => onselect(item.mod, false));
+    }
+  });
+  function migration(item: ListedMod, isSelected: boolean): "migrate" | "remove" | "unlisted" | undefined {
+    if (!legacyIds.has(item.mod.id)) return undefined;
+    return !isSelected ? "remove" : item.kind === "installed" ? "unlisted" : "migrate";
+  }
   function itemSelected(item: ListedMod): boolean {
     const id = item.mod.id;
     const other = (key: string | null) => selected.some((value) => value !== key && value.endsWith(`\0${id}`));
@@ -181,12 +199,13 @@
         {#if item.kind === "local"}
           <AvailableMod id={item.mod.id} manifest={item.mod.manifest} local selected={selectedLocal.includes(item.mod.id)}
             versions={versionOptions([], () => false, item.mod)} versionValue={LOCAL_VERSION}
+            migration={migration(item, selectedLocal.includes(item.mod.id))}
             detailHref={resolve("/mod/local/[[dir]]", item.mod.directory ? { dir: encodeURIComponent(item.mod.directory) } : {})}
             {disabled} onselect={onselectLocal ? () => onselectLocal?.(item.mod.id) : undefined} />
         {:else if item.kind === "installed"}
           {@const isSelected = itemSelected(item)}
           <AvailableMod id={item.mod.id} version={item.mod.version} manifest={item.mod.release?.manifest ?? item.mod.local?.meta.manifest}
-            local={!!item.mod.local} selected={isSelected} {disabled}
+            local={!!item.mod.local} selected={isSelected} {disabled} migration={migration(item, isSelected)}
             onselect={() => onselectInstalled?.(item.mod.id, isSelected)} />
         {:else}
           {@const key = modSelectionKey(item.mod)}
@@ -196,7 +215,7 @@
           {@const isSelected = itemSelected(item)}
           <AvailableMod id={item.mod.id} manifest={item.mod.manifest} source={item.mod.source}
             tag={item.mod.tag} stars={item.mod.stars} downloads={item.mod.downloads} attestations={item.mod.attestations}
-            trust={item.mod.trust}
+            trust={item.mod.trust} migration={migration(item, isSelected)}
             versions={versionOptions(versionsFor(item.mod), (release) => isInstalledRelease({ ...item.mod, ...release }, installed), item.local)}
             versionValue={localSelected ? LOCAL_VERSION : modVariantKey(item.mod)}
             onversion={(variant) => {

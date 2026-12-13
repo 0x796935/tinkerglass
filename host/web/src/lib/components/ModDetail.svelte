@@ -3,15 +3,13 @@
   import { resolve } from "$app/paths";
   import { goto } from "$app/navigation";
   import AuthorLinks from "./AuthorLinks.svelte";
-  import { modReleaseUrl } from "#core/mod/source.ts";
-  import { modMaturity } from "#core/mod/manifest.ts";
   import { device } from "#core/contract.ts";
   import { app, localMods } from "#web/app.svelte.ts";
-  import { maturityLabel, isGitHubSource, modVariantKey, safeModLink, spdxLicenseUrl } from "#web/mod-catalog.ts";
+  import { modVariantKey, safeModLink, spdxLicenseUrl, versionOptions } from "#web/mod-catalog.ts";
   import { loadModDetails, type ModDetails, type ModDetailsTarget } from "#web/mod-details.ts";
   import { listKnownMods, proxiedArchiveUrl } from "#web/mod-proxy.ts";
-  import Icon from "#web/components/Icon.svelte";
-  import ModStats from "#web/components/ModStats.svelte";
+  import ModFacts from "#web/components/ModFacts.svelte";
+  import VersionSelect from "#web/components/VersionSelect.svelte";
   import ModAttestations from "#web/components/ModAttestations.svelte";
   import { highlightJson } from "#web/json-highlight.ts";
 
@@ -26,10 +24,13 @@
   const licenseUrl = $derived(
     manifest?.license ? spdxLicenseUrl(manifest.license) : null,
   );
-  const sourceUrl = $derived(
-    detail?.source?.url ?? safeModLink(manifest?.links?.source),
-  );
-  const github = $derived(isGitHubSource(detail?.source, sourceUrl));
+  const versionChoices = $derived.by(() => {
+    if (!detail?.versions || !detail.tag || !detail.digest) return [];
+    const options = versionOptions(detail.versions, (release) => !!detail?.installedVariants?.includes(modVariantKey(release)));
+    const current = modVariantKey({ tag: detail.tag, sha256: detail.digest });
+    return options.some((option) => option.value === current)
+      ? options : [{ value: current, label: `${detail.tag} (not compatible)`, disabled: true }, ...options];
+  });
   const homepage = $derived(safeModLink(manifest?.links?.homepage));
   const issues = $derived(safeModLink(manifest?.links?.issues));
 
@@ -100,35 +101,17 @@
       </div>
       <p class="lead">{manifest.summary}</p>
       {#if detail.source && detail.tag && detail.digest && detail.versions?.length}
-        <label class="version">Version
-          <select value={modVariantKey({ tag: detail.tag, sha256: detail.digest })} onchange={(event) => {
-            if (!detail?.source) return;
-            const selected = detail.versions?.find((version) => modVariantKey(version) === event.currentTarget.value);
-            if (!selected) return;
-            void goto(`${resolve("/mod/[host]/[owner]/[repo]/[tag]", {
-              host: new URL(detail.source.url).hostname, owner: detail.source.owner, repo: detail.source.repo,
-              tag: selected.tag,
-            })}?mod=${encodeURIComponent(detail.id ?? detail.manifest.id)}&sha256=${selected.sha256}`);
-          }}>
-            {#if !detail.versions.some((version) => version.tag === detail?.tag && version.sha256 === detail?.digest)}
-              <option value={modVariantKey({ tag: detail.tag, sha256: detail.digest })} disabled>{detail.tag} (not compatible)</option>
-            {/if}
-            {#each detail.versions as version (modVariantKey(version))}
-              <option value={modVariantKey(version)}>{version.version}{detail.versions.filter((other) => other.tag === version.tag).length > 1 ? ` · ${version.sha256}` : ""}</option>
-            {/each}
-          </select>
-        </label>
+        <div class="version-box"><VersionSelect options={versionChoices} value={modVariantKey({ tag: detail.tag, sha256: detail.digest })} onchange={(value) => {
+          if (!detail?.source) return;
+          const selected = detail.versions?.find((version) => modVariantKey(version) === value);
+          if (!selected) return;
+          void goto(`${resolve("/mod/[host]/[owner]/[repo]/[tag]", {
+            host: new URL(detail.source.url).hostname, owner: detail.source.owner, repo: detail.source.repo,
+            tag: selected.tag,
+          })}?mod=${encodeURIComponent(detail.id ?? detail.manifest.id)}&sha256=${selected.sha256}`);
+        }} /></div>
       {/if}
-      <div class="badges">
-        <ModStats stars={detail.stars} downloads={detail.downloads} attestations={detail.attestations} />
-        {#if sourceUrl}<a class="badge link" href={detail.source && detail.tag ? modReleaseUrl(detail.source, detail.tag) : sourceUrl}>
-            {#if github}<Icon name="github" size={14} />{/if}
-            {github ? "GitHub" : "Source"} ↗
-          </a>{/if}
-        <span class="badge origin" class:local={detail.origin !== "Remote"}>{detail.origin}</span>
-        {#if modMaturity(manifest) !== "stable"}<span class="badge warn">{maturityLabel(modMaturity(manifest))}</span>{/if}
-        {#if manifest.web?.panel}<span class="badge">Web panel</span>{/if}
-      </div>
+      <ModFacts {manifest} source={detail.source} tag={detail.tag} stars={detail.stars} downloads={detail.downloads} attestations={detail.attestations} />
       {#if detail.yanked !== undefined}<p class="note warn" role="alert">
           Yanked{detail.yanked ? `: ${detail.yanked}` : ""}
         </p>{/if}
@@ -274,36 +257,10 @@
   .lead {
     font-size: 1.08rem;
   }
-  .version { display: grid; gap: 5px; max-width: 280px; font-size: 13px; font-weight: 620; }
-  .badges {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
+  .version-box { max-width: 280px; }
   .title { display: grid; gap: 4px; }
   .title h1, .byline { margin: 0; }
   .byline { font-size: 13px; }
-  .badge.warn { background: var(--warn-soft); color: var(--warn); }
-  .badge.origin.local { background: var(--accent-soft); color: var(--accent); }
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 4px 9px;
-    border-radius: 6px;
-    background: var(--surface-2);
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 600;
-  }
-  .link {
-    color: var(--accent);
-    text-decoration: none;
-  }
-  .link:hover {
-    text-decoration: underline;
-  }
   .description {
     white-space: pre-wrap;
   }

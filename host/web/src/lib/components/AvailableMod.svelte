@@ -1,20 +1,21 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { modMaturity, type Manifest } from "#core/mod/manifest.ts";
+  import type { Manifest } from "#core/mod/manifest.ts";
   import AuthorLinks from "./AuthorLinks.svelte";
-  import { modReleaseUrl, type ModSource } from "#core/mod/source.ts";
-  import { maturityLabel, isGitHubSource, modVariantKey, safeModLink } from "#web/mod-catalog.ts";
+  import type { ModSource } from "#core/mod/source.ts";
+  import type { VersionOption } from "#web/mod-catalog.ts";
   import Icon, { type IconName } from "./Icon.svelte";
-  import ModStats from "./ModStats.svelte";
+  import ModFacts from "./ModFacts.svelte";
+  import VersionSelect from "./VersionSelect.svelte";
 
-  let { id, manifest, version, source, tag, sha256, versions = [], onversion, stars = null, downloads = null, attestations = null, yanked, local = false, selected = false, disabled = false, onselect, detailHref, children }: {
+  let { id, manifest, version, source, tag, versions = [], versionValue = "", onversion, stars = null, downloads = null, attestations = null, yanked, local = false, selected = false, disabled = false, onselect, detailHref, children }: {
     id: string;
     manifest?: Manifest;
     version?: string;
     source?: ModSource;
     tag?: string;
-    sha256?: string;
-    versions?: { tag: string; version: string; sha256: string }[];
+    versions?: VersionOption[];
+    versionValue?: string;
     onversion?: (variant: string) => void;
     stars?: number | null;
     downloads?: number | null;
@@ -30,8 +31,6 @@
 
   const icon = $derived<IconName>(id === "pcdisplay" ? "monitor" : id === "background" ? "image" : id === "sounds" ? "bolt" : "puzzle");
   const name = $derived(manifest?.name ?? id);
-  const sourceUrl = $derived(source?.url ?? safeModLink(manifest?.links?.source));
-  const github = $derived(isGitHubSource(source, sourceUrl));
 </script>
 
 <article class="available" class:selected>
@@ -53,26 +52,12 @@
   {#if manifest}
     <p class="summary">{manifest.summary}</p>
     <div class="meta">
-    {#if versions.length && tag && sha256}
-      <label class="version">Version
-        <select value={modVariantKey({ tag, sha256 })} onchange={(event) => onversion?.(event.currentTarget.value)} {disabled}>
-          {#each versions as release (modVariantKey(release))}
-            <option value={modVariantKey(release)}>{release.version}{versions.filter((other) => other.tag === release.tag).length > 1 ? ` · ${release.sha256}` : ""}</option>
-          {/each}
-        </select>
-      </label>
-    {/if}
-    <div class="facts">
-      <ModStats {stars} {downloads} {attestations} />
-      {#if sourceUrl}<a class="fact link" href={source && tag ? modReleaseUrl(source, tag) : sourceUrl}>{#if github}<Icon name="github" size={14} />{/if} {github ? "GitHub" : "Source"} ↗</a>{/if}
-      <span class="origin" class:local>{local ? "Local" : "Remote"}</span>
-      {#if modMaturity(manifest) !== "stable"}<span class="pill warn">{maturityLabel(modMaturity(manifest))}</span>{/if}
-      {#if manifest.web?.panel}<span class="fact">Web panel</span>{/if}
-    </div>
+    <VersionSelect options={versions} value={versionValue} onchange={onversion} {disabled} />
+    <ModFacts {manifest} {source} {tag} {stars} {downloads} {attestations} />
     </div>
   {:else}
     <p class="small muted">Mod details unavailable in the current bundle.</p>
-    <div class="facts"><span class="origin" class:local>{local ? "Local" : "Remote"}</span>{#if version}<span class="fact">v{version}</span>{/if}</div>
+    {#if version}<div class="facts"><span class="fact">v{version}</span></div>{/if}
   {/if}
 
   {#if yanked !== undefined}<p class="yanked" role="alert">Yanked{yanked ? `: ${yanked}` : ""}</p>{/if}
@@ -90,27 +75,28 @@
   .mod-icon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 12px;
     color: var(--accent); background: var(--accent-soft); }
   .heading { display: grid; gap: 4px; flex: 1; min-width: 0; }
-  .select { display: grid; place-items: center; flex: none; width: 44px; height: 44px; cursor: pointer; }
+  .select { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin: -16px -16px 0 0; cursor: pointer; }
   .select:has(input:disabled) { cursor: not-allowed; }
   .select::after { content: ""; position: absolute; inset: 0; z-index: 1; cursor: pointer; }
   .select:has(input:disabled)::after { cursor: not-allowed; }
-  .select input { position: relative; z-index: 2; width: 20px; height: 20px; margin: 0; }
-  .available :global(a), .available :global(button), .version { position: relative; z-index: 2; }
-  .origin, .facts :global(.pill) { padding: 4px 9px; border-radius: 6px; background: var(--surface-2); color: var(--muted);
-    font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
-  .facts :global(.pill.warn) { background: var(--warn-soft); color: var(--warn); }
-  .origin.local { background: var(--accent-soft); color: var(--accent); }
+  .select input { position: relative; z-index: 2; appearance: none; width: 23px; height: 23px; margin: 0; cursor: inherit;
+    border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); display: grid; place-items: center;
+    transition: background 0.15s, border-color 0.15s; }
+  .select input::after { content: ""; width: 10px; height: 5px; margin-top: -2px; border-left: 2px solid var(--accent-ink);
+    border-bottom: 2px solid var(--accent-ink); transform: rotate(-45deg) scale(0); transition: transform 0.12s; }
+  .select input:checked { background: var(--accent); border-color: var(--accent); }
+  .select input:checked::after { transform: rotate(-45deg) scale(1); }
+  .select input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .select input:disabled { opacity: 0.5; }
+  .available :global(a), .available :global(button) { position: relative; z-index: 2; }
   h3 { font-size: 17px; }
   h3 a { color: inherit; text-decoration: none; }
   h3 a:hover { color: var(--accent); text-decoration: underline; }
   .summary { color: var(--muted); line-height: 1.5; }
   .byline { color: var(--muted); font-size: 13px; }
   .meta { display: grid; gap: 14px; margin-top: auto; }
-  .version { display: grid; gap: 5px; font-size: 13px; font-weight: 620; }
   .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .fact { padding: 4px 9px; border-radius: 6px; background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 600; }
-  .link { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; color: var(--accent); }
-  .link:hover { text-decoration: underline; }
   .yanked { padding: 10px 12px; border-radius: var(--r-sm); background: var(--bad-soft); color: var(--bad); font-size: 13px; }
   @media (max-width: 600px) {
     .available { padding: 16px; }

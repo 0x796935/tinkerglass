@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import VerifiedBadge from "./VerifiedBadge.svelte";
   import { loadAttestations } from "#web/mod-proxy.ts";
   import { decodeStatement, GITHUB_ACTIONS_ISSUER, verifyAttestation, type AttestationStatement, type AttestationVerdict } from "#core/sigstore.ts";
   import { predicateLabel, provenanceView } from "#web/attestation-view.ts";
@@ -48,7 +49,7 @@
         <header>
           {#if verdict.verified}
             <span class="verdict ok" title="Signature, certificate chain and transparency log verified">
-              <Icon name="seal" size={14} /> Verified
+              <VerifiedBadge size={14} /> Verified
             </span>
           {:else}
             <span class="verdict bad"><Icon name="alert" size={14} /> Not verified</span>

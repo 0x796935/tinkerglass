@@ -8,7 +8,26 @@ import { gt, prerelease, rcompare, satisfies, valid } from "semver";
 export type ListedMod =
   | { kind: "local"; mod: { id: string; directory: string; manifest?: Manifest } }
   | { kind: "installed"; mod: InstalledMod }
-  | { kind: "remote"; mod: KnownMod };
+  | { kind: "remote"; mod: KnownMod; local?: { id: string; directory: string; manifest?: Manifest } };
+
+export const LOCAL_VERSION = "local";
+
+export interface VersionOption { value: string; label: string; disabled?: boolean }
+
+/** Dropdown entries: the releases of one mod (newest first), then its local checkout. */
+export function versionOptions(
+  releases: (Pick<KnownMod, "tag" | "version" | "sha256"> & { yanked?: string })[],
+  isInstalled: (release: Pick<KnownMod, "tag" | "sha256">) => boolean, local?: { manifest?: Manifest },
+): VersionOption[] {
+  const latest = releases.find((mod) => mod.yanked === undefined && !prerelease(mod.version));
+  const options = releases.map((mod): VersionOption => {
+    const notes = [mod === latest ? "latest" : "", isInstalled(mod) ? "installed" : ""].filter(Boolean);
+    const variant = releases.filter((other) => other.tag === mod.tag).length > 1 ? ` · ${mod.sha256}` : "";
+    return { value: modVariantKey(mod), label: `v${mod.version}${notes.length ? ` (${notes.join(", ")})` : ""}${variant}` };
+  });
+  if (local) options.push({ value: LOCAL_VERSION, label: local.manifest ? `v${local.manifest.version} (local)` : "Local checkout" });
+  return options;
+}
 
 export const modSelectionKey = (mod: Pick<KnownMod, "source" | "id">) => `${mod.source.url}\0${mod.id}`;
 export const modVariantKey = (mod: Pick<KnownMod, "tag" | "sha256">) => `${mod.tag}:${mod.sha256}`;
@@ -102,9 +121,12 @@ export function filterMods(
   attested: "all" | "yes" | "no" = "all",
 ): ListedMod[] {
   const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
-  return mods.filter(({ kind, mod }) => {
+  return mods.filter((item) => {
+    const { kind, mod } = item;
+    const local = item.kind === "remote" ? item.local : undefined;
     const itemOrigin = kind === "installed" ? (mod.release ? "remote" : "local") : kind;
-    if (origin !== "all" && itemOrigin !== origin) return false;
+    const hasLocal = kind === "remote" && !!local;
+    if (origin !== "all" && itemOrigin !== origin && !(origin === "local" && hasLocal)) return false;
     const manifest = kind === "installed" ? mod.release?.manifest ?? mod.local?.meta.manifest : mod.manifest;
     if (status !== "all" && (!manifest || modMaturity(manifest) !== status)) return false;
     const count = kind === "remote" ? mod.attestations : 0;

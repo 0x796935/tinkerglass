@@ -4,7 +4,7 @@ import type { Manifest } from "#core/mod/manifest.ts";
 import type { InstalledMods } from "#core/mod/installed.ts";
 import type { KnownMod } from "#core/mod/proxy.ts";
 import { modSource, type ModSource } from "#core/mod/source.ts";
-import { compatibleReleases } from "#web/mod-catalog.ts";
+import { compatibleReleases, modVariantKey } from "#web/mod-catalog.ts";
 
 export type ModDetailsTarget =
   | { kind: "local"; directory: string }
@@ -15,6 +15,8 @@ export type ModDetails = {
   manifest: Manifest; origin: string; source?: ModSource; tag?: string; id?: string; digest?: string;
   stars?: number | null; downloads?: number; attestations?: number; yanked?: string;
   versions?: { tag: string; version: string; sha256: string }[];
+  /** variant keys of the releases of this mod that are installed on the connected goggles */
+  installedVariants?: string[];
 };
 
 export async function loadModDetails(target: ModDetailsTarget, deps: {
@@ -32,7 +34,10 @@ export async function loadModDetails(target: ModDetailsTarget, deps: {
       (!target.sha256 || item.sha256 === target.sha256);
     const mod = compatible.find(matches) ?? (target.tag || target.sha256 ? releases.find(matches) : undefined);
     if (!mod) throw new Error(target.tag ? "This release is not in the marketplace catalog." : "No compatible release is available.");
-    return { manifest: mod.manifest, origin: "Remote", source: mod.source, tag: mod.tag, id: mod.id, digest: mod.sha256,
+    const snapshot = await deps.installedSnapshot().catch(() => null);
+    const installedVariants = (snapshot?.mods ?? []).flatMap((item) => item.id === mod.id && item.release?.identity.source === mod.source.url
+      ? [modVariantKey(item.release.identity)] : []);
+    return { manifest: mod.manifest, origin: "Remote", installedVariants, source: mod.source, tag: mod.tag, id: mod.id, digest: mod.sha256,
       stars: mod.stars, downloads: mod.downloads, attestations: mod.attestations, yanked: mod.yanked,
       versions: compatible.filter((item) => item.id === mod.id)
         .map(({ tag, version, sha256 }) => ({ tag, version, sha256 })) };

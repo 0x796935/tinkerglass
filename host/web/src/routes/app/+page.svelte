@@ -1,11 +1,11 @@
 <script lang="ts">
   import { app } from "#web/app.svelte.ts";
+  import ErrorNote from "#web/components/ErrorNote.svelte";
   import Connect from "#web/components/Connect.svelte";
   import FirmwareDialog from "#web/components/FirmwareDialog.svelte";
   import Icon from "#web/components/Icon.svelte";
   import Install from "#web/components/Install.svelte";
   import MarketplaceInstall from "#web/components/MarketplaceInstall.svelte";
-  import Message from "#web/components/Message.svelte";
   import Overview from "#web/components/Overview.svelte";
   import Working from "#web/components/Working.svelte";
 
@@ -30,13 +30,9 @@
 <svelte:document onpointerdowncapture={blockedPress} />
 
 <section class="wrap stack page">
-  {#if app.error && app.screen !== "working"}
-    <div class="note bad" role="alert">
-      <Icon name="alert" />
-      <strong>Something went wrong</strong>
-      <Message text={app.error} />
-      <div><button class="link" onclick={() => (app.error = null)}>Dismiss</button></div>
-    </div>
+  <!-- the marketplace page shows it beside its buttons -->
+  {#if app.error && app.screen !== "working" && app.screen !== "marketplace"}
+    <ErrorNote text={app.error} ondismiss={() => { app.error = null; }} />
   {/if}
 
   {#if !webusb && !app.dev}

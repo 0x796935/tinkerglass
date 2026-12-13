@@ -1,6 +1,7 @@
 <script lang="ts">
   import { addBrowserRepository } from "#web/mod-proxy.ts";
   import { app } from "#web/app.svelte.ts";
+  import ErrorNote from "./ErrorNote.svelte";
   import type { KnownMod } from "#core/mod/proxy.ts";
 
   let { sources, disabled = false, onadd, onremove, onbusychange }: {
@@ -47,7 +48,7 @@
     <button type="submit" disabled={disabled || busy}>Add mod</button>
   </form>
   {#if busy}<p class="small muted" role="status">Fetching and verifying the release…</p>{/if}
-  {#if error}<p role="alert">{error}</p>{/if}
+  {#if error}<ErrorNote title="Could not add the mod" text={error} ondismiss={() => { error = ""; }} />{/if}
   {#if sources.length}
     <div>
       <h4>Selected repositories</h4>

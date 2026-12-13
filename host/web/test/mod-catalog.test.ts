@@ -5,7 +5,7 @@ import { modSource } from "../../core/src/mod/source.ts";
 import type { Bundle } from "../../core/src/bundle.ts";
 import type { InstalledMods } from "../../core/src/mod/installed.ts";
 import type { KnownMod } from "../../core/src/mod/proxy.ts";
-import { availableUpdates, catalogChoices, catalogReleases, compatibleManifest, compatibleReleases, filterMods, isInstalledRelease, marketplaceSelection, modSelectionKey, modVariantKey, spdxLicenseUrl, type ListedMod } from "../src/lib/mod-catalog.ts";
+import { availableUpdates, catalogChoices, catalogReleases, compatibleManifest, compatibleReleases, filterMods, isInstalledRelease, marketplaceSelection, modSelectionKey, modVariantKey, spdxLicenseUrl, versionOptions, type ListedMod } from "../src/lib/mod-catalog.ts";
 import { reviewWarnings } from "../src/lib/mod-review.ts";
 import { loadModDetails, type ModDetailsTarget } from "../src/lib/mod-details.ts";
 import { highlightJson } from "../src/lib/json-highlight.ts";
@@ -29,6 +29,23 @@ test("manifest highlighting preserves JSON and classifies escaped values", () =>
   assert.ok(tokens.some((token) => token.kind === "number" && token.text === "-1.5e+30"));
   assert.deepEqual(tokens.filter((token) => token.kind === "literal").map((token) => token.text), ["true", "false", "null"]);
   assert.ok(tokens.some((token) => token.kind === "string" && token.text === '"true"'));
+});
+
+test("version options mark the latest and installed releases and append the local checkout", () => {
+  const source = modSource("https://github.com/owner/example");
+  const release = (version: string, sha: string): KnownMod => {
+    const item = manifest("alpha", version);
+    return { source, tag: `v${version}`, sha256: sha.repeat(64), id: "alpha", name: "alpha", version, summary: item.summary, manifest: item,
+      stars: null, downloads: null, attestations: 0 };
+  };
+  const [newest, installedRelease, old] = [release("2.0.0", "a"), release("1.5.0", "b"), release("1.0.0", "c")];
+  const installed = [{ id: "alpha", version: "1.5.0", release: { identity: { source: source.url, tag: "v1.5.0", sha256: "b".repeat(64) } } }] as never;
+  assert.deepEqual(versionOptions([newest, installedRelease, old], (release) => isInstalledRelease({ ...newest, ...release }, installed), { manifest: manifest("alpha", "3.0.0") }).map((o) => o.label),
+    ["v2.0.0 (latest)", "v1.5.0 (installed)", "v1.0.0", "v3.0.0 (local)"]);
+  assert.deepEqual(versionOptions([newest], () => false).map((o) => o.label), ["v2.0.0 (latest)"]);
+  const origin: ListedMod = { kind: "remote", mod: newest, local: { id: "alpha", directory: "alpha" } };
+  assert.equal(filterMods([origin], "", "local", "all", "name").length, 1);
+  assert.equal(filterMods([origin], "", "remote", "all", "name").length, 1);
 });
 
 test("catalog filters and sorts metadata without treating missing stars as zero", () => {
@@ -181,6 +198,10 @@ test("catalog and details preserve same-tag variant digests", async () => {
     } }) };
   const target = { kind: "remote" as const, source: source.url, tag: first.tag, id: first.id };
   assert.equal((await loadModDetails(target, deps)).digest, second.sha256);
+  const withInstalled = { ...deps, installedSnapshot: async () => ({ mods: [{ id: "alpha", version: "1.0.0",
+    release: { identity: { source: source.url, tag: second.tag, sha256: second.sha256 } } }] }) as never };
+  assert.deepEqual((await loadModDetails(target, withInstalled)).installedVariants, [modVariantKey(second)]);
+  assert.deepEqual((await loadModDetails(target, { ...deps, installedSnapshot: async () => { throw new Error("offline"); } })).installedVariants, []);
   assert.equal((await loadModDetails({ ...target, sha256: first.sha256 }, deps)).digest, first.sha256);
   const all = await loadModDetails({ ...target, sha256: second.sha256 }, { ...deps, listKnownMods: async () => [first, second] });
   assert.deepEqual(all.versions?.map((version) => version.sha256), [first.sha256, second.sha256]);

@@ -7,8 +7,10 @@
   import { marketplaceSelection, modSelectionKey, modVariantKey } from "#web/mod-catalog.ts";
   import AddRepository from "./AddRepository.svelte";
   import ModCatalog from "./ModCatalog.svelte";
+  import ErrorNote from "./ErrorNote.svelte";
   import ExperimentalWarning from "./ExperimentalWarning.svelte";
   import ModReview from "./ModReview.svelte";
+  import UsbClaimNote from "./UsbClaimNote.svelte";
 
   let selectedMods = $state<KnownMod[]>([]);
   let selectedLocal = $state<string[]>([]);
@@ -112,13 +114,12 @@
   <section class="section" aria-labelledby="marketplace-heading">
     <div class="section-heading">
       <div><h3 id="marketplace-heading">Available mods</h3><p class="small muted">Browse available mods or add your own.</p></div>
-      <span class="pill accent">{installed.filter((mod) => !remove.includes(mod.id)).length + selectedMods.filter((mod) => !installed.some((item) => item.id === mod.id)).length + selectedLocal.filter((id) => !installed.some((item) => item.id === id)).length} selected</span>
     </div>
     {#if installed.length && !app.allowUnattested}
       <p class="small muted">Untrusted or unavailable installed mods are hidden. Enable untrusted mods in Developer settings to manage them.</p>
     {/if}
     {#if snapshotLoading}<p class="small muted" role="status">Loading installed mods…</p>
-    {:else if snapshotError}<p role="alert">{snapshotError}</p><button onclick={loadInstalled}>Retry</button>
+    {:else if snapshotError}<ErrorNote title="Could not read the installed mods" text={snapshotError} onretry={loadInstalled} />
     {:else}
       <ModCatalog onselect={toggleMod} onversion={selectVersion} onkeep={keepVersion} {selectedVariants} disabled={busy || adding}
         {selected} {installed} {locals} {selectedLocal} onselectLocal={toggleLocal} removed={remove} onselectInstalled={(id, isSelected) => {
@@ -152,7 +153,7 @@
       <button class="primary" onclick={prepare} disabled={busy || adding || !!app.busy || snapshotLoading || !!snapshotError}>Preview changes</button>
       {#if app.status?.installed}<button class="ghost" onclick={() => { app.screen = "overview"; }} disabled={busy || adding || !!app.busy}>Cancel</button>{/if}
     </div>
-    {#if error}<p role="alert">{error}</p>{/if}
+    {#if error}<ErrorNote title="Could not prepare the preview" text={error} ondismiss={() => { error = ""; }} scroll />{/if}
     {#if preview}
     {#if preview.downgrade}
       <p class="note warn" role="alert">Platform downgrade: {preview.downgrade.from} → {preview.downgrade.to}. Review the retained mods before installing.</p>
@@ -160,14 +161,15 @@
     <ModReview prepared={preview.prepared} localIds={selectedLocal} trustedIds={preview.trustedIds} />
     <p class="small muted">Installation uses the releases and ZIPs prepared for this preview.</p>
     <p class="small">Boot start: {preview.bootStart ? "keep armed on persistent install" : "off"}; temporary installs never arm boot start.</p>
-    {#if preview.snapshot?.ram}<p role="alert">End the temporary install and preview again before installing persistently.</p>{/if}
-    {#if !fitsRamInstall(preview.prepared.plan)}<p role="alert">This plan exceeds the RAM install size limit.</p>{/if}
+    {#if preview.snapshot?.ram}<ErrorNote title="Temporary install active" text="End the temporary install and preview again before installing persistently." />{/if}
+    {#if !fitsRamInstall(preview.prepared.plan)}<ErrorNote title="Too large for a temporary install" text="This plan exceeds the RAM install size limit." />{/if}
     <div class="row">
       {#if !preview.localBuild}<button class:danger={!!preview.downgrade} onclick={() => apply(false)} disabled={busy || adding || !!app.busy || !!app.legacy?.running || !!preview.snapshot?.ram}>{preview.downgrade ? "Downgrade permanently" : "Install this plan"}</button>{/if}
       <button onclick={() => apply(true)} disabled={busy || adding || !!app.busy || !!app.legacy?.running || !fitsRamInstall(preview.prepared.plan)}>Try until restart</button>
     </div>
-
     {/if}
+    {#if app.claimError !== null}<UsbClaimNote scroll />{/if}
+    {#if app.error}<ErrorNote text={app.error} ondismiss={() => { app.error = null; }} scroll />{/if}
   </section>
 </div>
 

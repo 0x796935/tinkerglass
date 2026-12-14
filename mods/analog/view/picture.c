@@ -50,16 +50,19 @@ static void build_groups(group_t *g, int out, int in) {
 }
 
 /* The loops over a row are built once for each width, as a constant */
-static int g_width = PIC_W;
+static int g_width = PIC_W, g_height = PIC_H;
 #define PER_WIDTH static inline __attribute__((always_inline))
 #define ONE_WIDTH static __attribute__((noinline))
 
 /* 16:9 is three pixels for one: the one itself, and one a third of the way to each neighbour */
 _Static_assert(PIC_WIDE == 3 * FIELD_W && FIELD_W / 2 % 16 == 0, "across3");
+/* Native 2x is two pixels for one: exact horizontal pixel doubling */
+_Static_assert(PIC_2X_W == 2 * FIELD_W && FIELD_W / 2 % 16 == 0, "across2");
 static taps_t g_third[2];               /* a third before the pixel, a third after it */
 
-void picture_init(int width) {
+void picture_init(int width, int height) {
     g_width = width;
+    g_height = height;
     g_third[0] = cubic(2 / 3.0);
     g_third[1] = cubic(1 / 3.0);
     build_groups(&g_luma, PIC_W, FIELD_W);
@@ -136,6 +139,19 @@ static void across3(const uint8_t *src, int in, uint8_t *dst) {
 #endif
 }
 
+/* Native 2x: exact 2x horizontal pixel doubling */
+static void across2(const uint8_t *src, int in, uint8_t *dst) {
+#ifdef __ARM_NEON
+    for (int x = 0; x < in; x += 16) {
+        const uint8x16_t v = vld1q_u8(src + x);
+        const uint8x16x2_t o = { { v, v } };
+        vst2q_u8(dst + 2 * x, o);
+    }
+#else
+    for (int x = 0; x < in; x++) dst[2 * x] = dst[2 * x + 1] = src[x];
+#endif
+}
+
 #define OSD_WHITE 225                   /* the text is brighter than nearly all of a camera's picture, */
 #define OSD_BLACK 80                    /* and has a black edge in the same line */
 #define OSD_SURE  16
@@ -179,7 +195,7 @@ PER_WIDTH void find_text(scaler_t *s, int l, int width) {
     s->white[0][l] = (uint16_t)n;
 }
 
-static void build_taps(scaler_t *s, int h);
+static void build_taps(scaler_t *s, int h, int out_h);
 
 void picture_begin(scaler_t *s, const field_t *f) {
     if (s->h == f->h && s->lower != f->lower) {
@@ -194,7 +210,7 @@ void picture_begin(scaler_t *s, const field_t *f) {
         else if (same * 5 < higher * 4 && s->osd > -OSD_SURE) s->osd--;
     }
     memcpy(s->white[1], s->white[0], sizeof s->white[0]);
-    if (s->taps_h != f->h) build_taps(s, f->h);
+    if (s->taps_h != f->h || s->taps_out_h != g_height) build_taps(s, f->h, g_height);
     s->h = f->h;
     s->lower = f->lower;
 }
@@ -203,16 +219,21 @@ PER_WIDTH void lines_across(scaler_t *s, const field_t *f, int line0, int line1,
     for (int l = line0; l < line1; l++) {
         const size_t at = (size_t)l * width;
         if (width == PIC_WIDE) across3(f->y[l], FIELD_W, s->across[0] + at);
+        else if (width == PIC_2X_W) across2(f->y[l], FIELD_W, s->across[0] + at);
         else across(f->y[l], FIELD_W, s->across[0] + at, &g_luma, PIC_W / GROUP);
         find_text(s, l, width);
         for (int p = 0; p < 2; p++)
             if (width == PIC_WIDE) across3(f->c[p][l], FIELD_W / 2, s->across[1 + p] + at);
+            else if (width == PIC_2X_W) across2(f->c[p][l], FIELD_W / 2, s->across[1 + p] + at);
             else across(f->c[p][l], FIELD_W / 2, s->across[1 + p] + at, &g_chroma, PIC_W / 2 / GROUP);
     }
 }
 ONE_WIDTH void across_43(scaler_t *s, const field_t *f, int line0, int line1) { lines_across(s, f, line0, line1, PIC_W); }
 ONE_WIDTH void across_169(scaler_t *s, const field_t *f, int line0, int line1) { lines_across(s, f, line0, line1, PIC_WIDE); }
-void picture_across(scaler_t *s, const field_t *f, int line0, int line1) { (g_width == PIC_WIDE ? across_169 : across_43)(s, f, line0, line1); }
+ONE_WIDTH void across_2x(scaler_t *s, const field_t *f, int line0, int line1) { lines_across(s, f, line0, line1, PIC_2X_W); }
+void picture_across(scaler_t *s, const field_t *f, int line0, int line1) {
+    (g_width == PIC_WIDE ? across_169 : g_width == PIC_2X_W ? across_2x : across_43)(s, f, line0, line1);
+}
 
 /* Where an output row lies among the field's lines: the two fields sit half a field line apart. */
 static double row_pos(int h, int lower, int row, int rows) { return ((row + 0.5) * 2 * h / rows - 0.5 - (lower ? 1 : 0)) / 2; }
@@ -226,28 +247,30 @@ static row_tap_t row_tap(int h, int lower, int row, int rows, double move) {
     return r;
 }
 
-/* The rows' filters depend only on the field's height and which field it is */
-static void build_taps(scaler_t *s, int h) {
+/* The rows' filters depend only on the field's height, the picture's height and which field it is */
+static void build_taps(scaler_t *s, int h, int out_h) {
     for (int lower = 0; lower < 2; lower++) {
-        for (int row = 0; row < PIC_H; row++) {
-            s->luma[lower][row] = row_tap(h, lower, row, PIC_H, 0);
-            s->text_taps[lower][row] = row_tap(h, lower, row, PIC_H, TEXT_MOVE(lower));
+        for (int row = 0; row < out_h; row++) {
+            s->luma[lower][row] = row_tap(h, lower, row, out_h, 0);
+            s->text_taps[lower][row] = row_tap(h, lower, row, out_h, TEXT_MOVE(lower));
         }
-        for (int row = 0; row < PIC_H / 2; row++) s->chroma[lower][row] = row_tap(h, lower, row, PIC_H / 2, 0);
-        for (int from = 0; from < PIC_H; from += 2)     /* two rows share one of the colours; the second needs the later line */
+        for (int row = 0; row < out_h / 2; row++) s->chroma[lower][row] = row_tap(h, lower, row, out_h / 2, 0);
+        for (int from = 0; from < out_h; from += 2)     /* two rows share one of the colours; the second needs the later line */
             for (int osd = 0; osd < 2; osd++) {
-                const double y = row_pos(h, lower, from + 1, PIC_H), c = row_pos(h, lower, from / 2, PIC_H / 2);
+                const double y = row_pos(h, lower, from + 1, out_h), c = row_pos(h, lower, from / 2, out_h / 2);
                 const double p = fmax(osd ? fmax(y, y + TEXT_MOVE(lower)) : y, c);
                 s->need[lower][osd][from / 2] = (int16_t)((int)floor(p) + 2);  /* the lowest of the filter's four lines */
             }
     }
     s->taps_h = h;
+    s->taps_out_h = out_h;
 }
 
 int picture_ready(const scaler_t *s, const field_t *f, int from, int lines) {
-    if (lines >= f->h) return PIC_H;
+    const int out_h = s->taps_out_h;
+    if (lines >= f->h) return out_h;
     const int16_t *need = s->need[f->lower != 0][s->osd > 0];
-    for (; from < PIC_H; from += 2)
+    for (; from < out_h; from += 2)
         if (need[from / 2] >= lines) break;
     return from;
 }
@@ -390,8 +413,11 @@ ONE_WIDTH void down_43(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t 
 ONE_WIDTH void down_169(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride, int row0, int row1) {
     rows_down(s, f, y, uv, stride, row0, row1, PIC_WIDE);
 }
+ONE_WIDTH void down_2x(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride, int row0, int row1) {
+    rows_down(s, f, y, uv, stride, row0, row1, PIC_2X_W);
+}
 void picture_down(const scaler_t *s, const field_t *f, uint8_t *y, uint8_t *uv, int stride, int row0, int row1) {
-    (g_width == PIC_WIDE ? down_169 : down_43)(s, f, y, uv, stride, row0, row1);
+    (g_width == PIC_WIDE ? down_169 : g_width == PIC_2X_W ? down_2x : down_43)(s, f, y, uv, stride, row0, row1);
 }
 
 /* Full-range RGB to Rec.709 video range. */

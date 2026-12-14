@@ -859,6 +859,9 @@ typedef struct {
     line_id anchor[NTABS];
     int reload, ready, action, failed, nafter;   /* ready: the reload and its apps are prepared */
     const char *note;
+    int has_palette, pal_warned;
+    tg_palette palette;
+    long long pal_stamp;
     char uptime[32], storage[32];
     char launch[TG_REQUEST_PATH];          /* an app's request, published once the popup is gone */
     char after[MAX_AFTER * (TXT + 1)];     /* ids the reload at closing would stop: for the next UI */
@@ -929,8 +932,50 @@ static int refresh_interval(void) {
     return REFRESH_MS;
 }
 
+static uint64_t g_drawn;   /* the last frame's hash; 0: draw the next one (first, or after a key's modal) */
+
+/* Dynamic palette provided by a mod via <run>/ui/palette; absent restores ORIGINAL. */
+static int refresh_palette(console_t *c) {
+    char p[TGC_PATH_MAX];
+    tgc_join(p, sizeof p, TG_PATH_RUN, TG_PALETTE_FILE);
+    struct stat st;
+    if (stat(p, &st) < 0) {
+        c->pal_warned = 0;
+        if (!c->has_palette) return 0;
+        c->has_palette = 0;
+        c->pal_stamp = 0;
+        g_drawn = 0;
+        return 1;
+    }
+    long long stamp = (long long)st.st_ino * 1000003LL + (long long)st.st_size * 7919LL +
+                      (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
+    if (!stamp) stamp = 1;
+    if (stamp == c->pal_stamp) return 0;
+    c->pal_stamp = stamp;
+    tg_palette_file f;
+    int fd = open(p, O_RDONLY | O_CLOEXEC);
+    ssize_t n = fd >= 0 ? read(fd, &f, sizeof f) : -1;
+    char extra;
+    int more = fd >= 0 && n == (ssize_t)sizeof f && read(fd, &extra, 1) > 0;
+    if (fd >= 0) close(fd);
+    if (n != (ssize_t)sizeof f || more || f.magic != TG_PALETTE_MAGIC || f.version != TG_PALETTE_VERSION) {
+        if (!c->pal_warned) {
+            tgc_log('E', "settings", "invalid palette file %s", p);
+            c->pal_warned = 1;
+        }
+        return 0;
+    }
+    c->pal_warned = 0;
+    if (c->has_palette && memcmp(&c->palette, &f.palette, sizeof f.palette) == 0) return 0;
+    c->palette = f.palette;
+    c->has_palette = 1;
+    g_drawn = 0;
+    return 1;
+}
+
 static int refresh(console_t *c) {
-    int changed = refresh_home();
+    int changed = refresh_palette(c);
+    changed |= refresh_home();
     changed |= refresh_logs();
     for (int i = 0; i < g_napps; i++) {
         app_t *a = &g_apps[i];
@@ -981,7 +1026,6 @@ static void restore_selection(console_t *c, const frame_t *f) {
 }
 
 /* FNV-1a over what a frame shows: its strings by content, since they are rebuilt every render */
-static uint64_t g_drawn;   /* the last frame's hash; 0: draw the next one (first, or after a key's modal) */
 static void hash_bytes(uint64_t *h, const void *p, size_t n) {
     for (size_t i = 0; i < n; i++) *h = (*h ^ ((const unsigned char *)p)[i]) * 0x100000001b3ull;
 }
@@ -1009,6 +1053,7 @@ static uint64_t screen_hash(const tg_ui_screen *s) {
 }
 
 static void render(tg_ui *ui, console_t *c, frame_t *f) {
+    tg_ui_set_palette(ui, c->has_palette ? &c->palette : NULL);
     g_strn = 0;
     f->n = f->first_line = f->pinned = 0;
     tg_ui_tab tabs[NTABS];

@@ -4,6 +4,19 @@ What each tinkerglass release changes, and what it adds to the mod SDK and the c
 mod can require them in its manifest's `sdk` and `requires` ([docs/mods.md](docs/mods.md)).
 Newest first.
 
+## Unreleased
+
+### SDK 1.2.0
+
+- `cfg_get_many` on `tg_host` reads multiple config keys from one config-file revision atomically.
+- Added [tg_palette.h](device/sdk/tg_palette.h) and `tg_ui_set_palette` with 16 shared UI palette
+  roles and a dynamic `run/ui/palette` runtime file.
+
+### core.settings 1.4.0
+
+- Reads `<run>/ui/palette` dynamically when present, coloring the console live and restoring
+  the original palette when removed.
+
 ## 0.4.0 - 2026-12-14
 
 ### Added

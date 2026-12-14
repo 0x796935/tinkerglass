@@ -461,7 +461,8 @@ device-native mod code runs with device privileges.
   ones, as currently edited. It may name up to four other `bool`, `enum` or `int` settings; values
   are typed like them. A hidden setting keeps its value.
 - `config` keys land in `/data/tinkerglass/config/<id>.conf` as `key=value` (`bool` →
-  `1`/`0`), only those someone set. Read them with `host->cfg_get()`: it returns the stored value
+  `1`/`0`), only those someone set. Read them with `host->cfg_get()` (or `host->cfg_get_many()`
+  to read several keys from one config revision atomically): it returns the stored value
   checked against your `config` (an unknown choice or a bad number gives the default, numbers stay
   in range) or the default, so a mod needs no defaults or fallbacks of its own. It reads the file
   each time: call it when you use the value. Settings belong on the goggles (see architecture.md):
@@ -474,7 +475,9 @@ device-native mod code runs with device privileges.
 - A program with `"use": ["ui"]` gets the UI toolkit (`device/lib/ui/tg_ui.h`): it owns the
   screen and the buttons while open, draws into a canvas, and gets keys by name. Preview its
   screens on the PC: build it with `-DTG_HOST` (see `device/core/settings/test`), run it with
-  `TG_UI_KEYS=OK,DOWN,…` and `TG_UI_DUMP=/tmp/f-%02d.ppm`.
+  `TG_UI_KEYS=OK,DOWN,…` and `TG_UI_DUMP=/tmp/f-%02d.ppm`. `tg_ui_set_palette()` swaps the
+  16-role `tg_palette` (`device/sdk/tg_palette.h`), and the console watches `<run>/ui/palette`
+  (`tg_palette_file`) live so a theme mod can restyle it without modifying core.
 - Other SDK libraries for `use`: `nanopb` (protobuf runtime) and `usbvideo` (the USB video
   interface as a byte stream, one program at a time: `device/lib/usbvideo/tg_usbvideo.h`).
   `use` is for programs (`build.bins`); a preload cannot have it.

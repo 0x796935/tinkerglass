@@ -608,13 +608,13 @@ int tgc_cfg_get_many(const char *mod, int count, const char *const *keys, char *
     for (int i = 0; i < count; i++) {
         if (!keys[i] || !out[i]) { errno = EINVAL; return -1; }
         int have = read && cfg_stored(text, keys[i], v, sizeof v);
-        if (read && !have && mod && !strcmp(mod, TG_NETWORK_MOD) && !strcmp(keys[i], "hotspot_5g") &&
-            cfg_stored(text, "channel_5g", v, sizeof v) && !strcmp(v, "off")) {
-            strcpy(v, "0");
-            have = 1;
-        }
         tgc_cfg_field f;
         if (tgc_cfg_field_get(mod, keys[i], &f)) {
+            if (read && !have && mod && !strcmp(mod, TG_NETWORK_MOD) && !strcmp(keys[i], "hotspot_5g") &&
+                cfg_stored(text, "channel_5g", v, sizeof v) && !strcmp(v, "off")) {
+                strcpy(v, "0");
+                have = 1;
+            }
             tgc_cfg_normalize(&f, have ? v : f.def, out[i], n);
         } else {
             if (!have) { errno = ENOENT; return -1; }

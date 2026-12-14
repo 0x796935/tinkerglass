@@ -1081,7 +1081,7 @@ test("Custom cannot hide error alerts or detail text behind matching palette col
   assert.ok(count(home, 300, 350, 1600, 1000, [0xff, 0x6b, 0x6b]) > 0, "error badge ink stays visible");
 
   const logsDir = mkdtempSync(join(TMP, "custom-error-detail-"));
-  run(r, `${LOGS},DOWN,OK,OK`, join(logsDir, "f-%02d.ppm"));
+  run(r, `${LOGS},DOWN,OK`, join(logsDir, "f-%02d.ppm"));
   const detail = lastFrame(logsDir, "f-");
   assert.ok(count(detail, 350, 180, 1570, 920, [0x0c, 0x14, 0x16]) > 10000, "diagnostic modal uses a protected dark surface");
   assert.ok(count(detail, 350, 180, 1570, 920, [0xe8, 0xf1, 0xf1]) > 20, "diagnostic body uses protected readable text");

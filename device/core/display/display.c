@@ -1313,7 +1313,9 @@ __attribute__((visibility("default"))) int EwProcessSignals(void) {
     return r;
 }
 
-static const tg_display_api g_api = { api_frames, api_gui_plane, api_gui_hidden, api_ui_post };
+static int api_overlay_shown(void) { return g_ovl_group && !overlay_blocked(); }     /* blocked: its removal may still be queued */
+
+static const tg_display_api g_api = { api_frames, api_gui_plane, api_gui_hidden, api_ui_post, api_overlay_shown };
 
 __attribute__((visibility("default")))
 int tg_mod_init(const tg_host *host) {

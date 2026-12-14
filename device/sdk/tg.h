@@ -106,7 +106,7 @@ typedef struct tg_menu_api {
 /* ---- core.display ---------------------------------------------------- */
 
 #define TG_SERVICE_DISPLAY "display"
-#define TG_DISPLAY_VERSION 2
+#define TG_DISPLAY_VERSION 3
 
 typedef struct tg_display_api {
     unsigned long (*frames)(void);   /* frames the GUI pushed since start */
@@ -116,6 +116,8 @@ typedef struct tg_display_api {
      * DJI's widget objects may only be touched there), soon: between two batches of the UI's
      * signals. From any thread; fn must not block. 0 = queued, -1 = queue full. */
     int (*ui_post)(void (*fn)(void *arg), void *arg);
+    /* Version 3. UI thread only: 1 while the overlay card is on the screen (not under a menu, the quick bar or a popup). */
+    int (*overlay_shown)(void);
 } tg_display_api;
 
 #ifdef __cplusplus

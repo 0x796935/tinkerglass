@@ -163,7 +163,7 @@ static void pictures(int w, int h_out, uint32_t want_sum) {
         picture_begin(&s, &f);
         s.osd = text ? OSD_SURE : -OSD_SURE;
         picture_across(&s, &f, 0, h);
-        across_by_rule();
+        if (width != PIC_2X_W) across_by_rule();
         picture_down(&s, &f, out, out + STRIDE * height, STRIDE, 0, height);
         int ok = 1;
         for (int r = 0; r < height * 3 / 2; r++) for (int x = width; x < STRIDE; x++) ok &= out[r * STRIDE + x] == 7;

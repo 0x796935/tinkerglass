@@ -9,7 +9,7 @@
   import { connection } from "#web/connection.svelte.ts";
   import { firmwareWarning } from "#web/firmware.ts";
   import { COLORS, DARK } from "#web/pwa.ts";
-  import { DISCORD_URL, IS_DEV, PREVIEW_PR, PREVIEW_TITLE, PREVIEW_URL, REPO_URL, SOURCE, VERSION } from "#web/site.ts";
+  import { DISCORD_URL, IS_DEV, PREVIEW_PR, PREVIEW_TITLE, PREVIEW_URL, REPO_URL, SITE_URL, SOURCE, VERSION } from "#web/site.ts";
   import { updates } from "#web/update.svelte.ts";
   let { children } = $props();
 
@@ -45,7 +45,13 @@
             {#if PREVIEW_TITLE}<span class="pv-title" title={PREVIEW_TITLE}>{PREVIEW_TITLE}</span>{/if}
           {/if}
         </span></div>
-        <span class="pv-body">{IS_DEV ? "This build may be unstable. Use it at your own risk." : "Nobody has reviewed it yet. Use it only if you trust the change."} "Try" runs it until the goggles restart.</span>
+        {#if IS_DEV}
+          <span class="pv-body">This build may be unstable; use <a href={SITE_URL}>tinkerglass.org</a> for normal use. "Try" runs it until the goggles restart.</span>
+          <!-- Temporary notice during the mod marketplace rollout; remove once settled. -->
+          <span class="pv-body pv-note"><strong>Temporary notice:</strong> Expect occasional issues and breakage here while the mod marketplace is being rolled out. The current state is already on <a href={SITE_URL}>tinkerglass.org</a>, so please use that instead.</span>
+        {:else}
+          <span class="pv-body">Nobody has reviewed it yet. Use it only if you trust the change. "Try" runs it until the goggles restart.</span>
+        {/if}
       </div>
     </div>
   {/if}
@@ -131,6 +137,7 @@
   .preview span { display: block; padding-bottom: 4px; }
   /* always shown (the banner does not collapse), lined up with the text next to the icon */
   .preview .pv-body { padding-left: 26px; }
+  .preview .pv-note { margin-left: 26px; padding-left: 0; margin-top: 4px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
   /* the PR's title on a second line, one line long (the full title on hover and on the PR) */
   .preview .pv-head { display: flex; flex-direction: column; min-width: 0; padding-bottom: 0; }
   .preview .pv-title { padding-bottom: 0; font-size: 0.93em; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

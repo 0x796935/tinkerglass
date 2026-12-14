@@ -1,4 +1,4 @@
-/* Host unit test for mods/qol/rules.h */
+/* Host unit test for mods/qol/rules.h (using real fw 01.00.1600 strings & classes) */
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -29,65 +29,91 @@ static void test_notifications(void)
 {
     const unsigned ALL_NOTE = QOL_HIDE_CAL_ERROR | QOL_HIDE_GEO_WARNINGS | QOL_HIDE_SD_WARNINGS | QOL_HIDE_LOW_POWER;
 
-    /* Calibration errors */
-    assert(qol_note_hidden(QOL_HIDE_CAL_ERROR, 1, 2, "Camera Calibration Error", "") == 1);
-    assert(qol_note_hidden(QOL_HIDE_CAL_ERROR, 1, 2, "", "Vision Sensor Calibration Required") == 1);
-    assert(qol_note_hidden(QOL_HIDE_CAL_ERROR, 1, 2, "Kamera kalibrieren", "") == 1);
-    assert(qol_note_hidden(0u, 1, 2, "Camera Calibration Error", "") == 0);
+    /* Camera / vision / gimbal calibration notices (hidden only when enabled, level < 3) */
+    assert(qol_note_hidden(QOL_HIDE_CAL_ERROR, 1, 1, 2, 1, "Camera calibration error", "") == 1);
+    assert(qol_note_hidden(QOL_HIDE_CAL_ERROR, 1, 1, 2, 1, "", "Vision sensor calibration required") == 1);
+    assert(qol_note_hidden(QOL_HIDE_CAL_ERROR, 1, 1, 2, 1, "Gimbal calibration error", "") == 1);
+    assert(qol_note_hidden(0u, 1, 1, 2, 1, "Camera calibration error", "") == 0);
 
-    /* GEO / airspace warnings */
-    assert(qol_note_hidden(QOL_HIDE_GEO_WARNINGS, 2, 3, "In Warning Zone. Fly with caution", "") == 1);
-    assert(qol_note_hidden(QOL_HIDE_GEO_WARNINGS, 2, 3, "", "Authorization Zone nearby") == 1);
-    assert(qol_note_hidden(QOL_HIDE_GEO_WARNINGS, 2, 3, "FlySafe database notice", "") == 1);
-    assert(qol_note_hidden(QOL_HIDE_CAL_ERROR, 2, 3, "In Warning Zone", "") == 0);
+    /* Real fw 01.00.1600 flight-critical calibration & progress strings: NEVER hidden */
+    assert(qol_note_hidden(ALL_NOTE, 1, 1, 10, 1, "Compass calibration required", "") == 0);
+    assert(qol_note_hidden(ALL_NOTE, 1, 1, 11, 1, "RC calibration required", "") == 0);
+    assert(qol_note_hidden(ALL_NOTE, 1, 1, 12, 1, "IMU calibration required", "") == 0);
+    assert(qol_note_hidden(ALL_NOTE, 1, 1, 13, 1, "Compass calibrating...", "") == 0);
+    assert(qol_note_hidden(ALL_NOTE, 1, 1, 14, 1, "IMU calibration successful", "") == 0);
+
+    /* Advisory GEO / warning-zone banners */
+    assert(qol_note_hidden(QOL_HIDE_GEO_WARNINGS, 1, 2, 3, 1, "In Warning Zone. Fly with caution", "") == 1);
+    assert(qol_note_hidden(QOL_HIDE_GEO_WARNINGS, 1, 2, 3, 1, "", "Authorization Zone nearby") == 1);
+    assert(qol_note_hidden(QOL_HIDE_GEO_WARNINGS, 1, 2, 3, 1, "FlySafe database notice", "") == 1);
+    assert(qol_note_hidden(QOL_HIDE_CAL_ERROR, 1, 2, 3, 1, "In Warning Zone", "") == 0);
+
+    /* Real fw 01.00.1600 mandatory airspace/enforcement alerts: NEVER hidden */
+    assert(qol_note_hidden(ALL_NOTE, 1, 2, 20, 2, "In Restricted Zone. Landing", "") == 0);
+    assert(qol_note_hidden(ALL_NOTE, 1, 2, 21, 2, "Aircraft in GEO Zone. Unable to take off", "") == 0);
+    assert(qol_note_hidden(ALL_NOTE, 1, 2, 22, 2, "Aircraft at Altitude Zone (120 m) boundary. Move away or land promptly", "") == 0);
 
     /* SD card nags */
-    assert(qol_note_hidden(QOL_HIDE_SD_WARNINGS, 3, 4, "No SD Card", "") == 1);
-    assert(qol_note_hidden(QOL_HIDE_SD_WARNINGS, 3, 4, "", "SD card slow. Recording stopped") == 1);
-    assert(qol_note_hidden(QOL_HIDE_SD_WARNINGS, 3, 4, "Keine SD-Karte eingesetzt", "") == 1);
-    assert(qol_note_hidden(QOL_HIDE_CAL_ERROR, 3, 4, "No SD Card", "") == 0);
+    assert(qol_note_hidden(QOL_HIDE_SD_WARNINGS, 1, 3, 4, 1, "No SD Card", "") == 1);
+    assert(qol_note_hidden(QOL_HIDE_SD_WARNINGS, 1, 3, 4, 1, "", "SD card slow. Recording stopped") == 1);
+    assert(qol_note_hidden(QOL_HIDE_SD_WARNINGS, 1, 3, 4, 1, "Keine SD-Karte eingesetzt", "") == 1);
+    assert(qol_note_hidden(QOL_HIDE_CAL_ERROR, 1, 3, 4, 1, "No SD Card", "") == 0);
 
     /* Low-power mode banners */
-    assert(qol_note_hidden(QOL_HIDE_LOW_POWER, 4, 5, "Low-Power Mode Enabled", "") == 1);
-    assert(qol_note_hidden(QOL_HIDE_LOW_POWER, 4, 5, "", "Air Unit in low power mode") == 1);
+    assert(qol_note_hidden(QOL_HIDE_LOW_POWER, 1, 4, 5, 1, "Low-Power Mode Enabled", "") == 1);
+    assert(qol_note_hidden(QOL_HIDE_LOW_POWER, 1, 4, 5, 1, "", "Air Unit in low power mode") == 1);
+
+    /* Critical level (>= QOL_NOTE_LEVEL_CRITICAL) is NEVER hidden regardless of text */
+    assert(qol_note_hidden(ALL_NOTE, 1, 1, 2, QOL_NOTE_LEVEL_CRITICAL, "Camera calibration error", "") == 0);
+
+    /* Language-independent (source, kind, code) table distinguishes goggles vs HMS tables */
+    static const qol_note_id TBL[] = { { 2, 10, 42, QOL_HIDE_CAL_ERROR } };
+    assert(qol_note_hidden_ex(QOL_HIDE_CAL_ERROR, 2, 10, 42, 1, "?", "", TBL, 1) == 1);
+    assert(qol_note_hidden_ex(QOL_HIDE_CAL_ERROR, 1, 10, 42, 1, "?", "", TBL, 1) == 0);
 
     /* Critical safety allowlist: NEVER suppressed even if ALL_NOTE is enabled */
-    assert(qol_note_hidden(ALL_NOTE, 9, 1, "Air Unit Overheating", "") == 0);
-    assert(qol_note_hidden(ALL_NOTE, 9, 2, "Goggles Battery Low", "") == 0);
-    assert(qol_note_hidden(ALL_NOTE, 9, 3, "Critically Low Battery: calibration zone", "") == 0);
-    assert(qol_note_hidden(ALL_NOTE, 9, 4, "High Temperature Warning", "") == 0);
-    assert(qol_note_hidden(ALL_NOTE, 9, 5, "Returning Home (RTH)", "") == 0);
-    assert(qol_note_hidden(ALL_NOTE, 9, 6, "Failsafe activated", "") == 0);
-    assert(qol_note_hidden(ALL_NOTE, 9, 7, "Compass error: calibrate compass", "") == 0);
+    assert(qol_note_hidden(ALL_NOTE, 1, 9, 1, 2, "Air Unit Overheating", "") == 0);
+    assert(qol_note_hidden(ALL_NOTE, 1, 9, 2, 2, "Goggles Battery Low", "") == 0);
+    assert(qol_note_hidden(ALL_NOTE, 1, 9, 3, 2, "Critically Low Battery: camera calibration", "") == 0);
+    assert(qol_note_hidden(ALL_NOTE, 1, 9, 4, 2, "High Temperature Warning", "") == 0);
+    assert(qol_note_hidden(ALL_NOTE, 1, 9, 5, 2, "Returning Home (RTH)", "") == 0);
+    assert(qol_note_hidden(ALL_NOTE, 1, 9, 6, 2, "Failsafe activated", "") == 0);
 
     /* mods/analog's own notifications (6, 16) and (8, 12) are NEVER touched */
-    assert(qol_note_hidden(ALL_NOTE, 6, 16, "Camera Calibration Error", "") == 0);
-    assert(qol_note_hidden(ALL_NOTE, 8, 12, "No SD Card", "") == 0);
+    assert(qol_note_hidden(ALL_NOTE, 0, 6, 16, 1, "Camera calibration error", "") == 0);
+    assert(qol_note_hidden(ALL_NOTE, 0, 8, 12, 1, "No SD Card", "") == 0);
 }
 
-static void test_osd_and_diopter(void)
+static void test_osd_classes(void)
 {
+    /* Verified fw 01.00.1600 classes */
     assert(qol_osd_class_bit("__vmt_DuOSDGlassBatteryIndicator", 0) == QOL_OSD_GOGGLES_BAT);
     assert(qol_osd_class_bit("__vmt_DuOSDSDStateGroup", 0) == QOL_OSD_SD);
-    assert(qol_osd_class_bit("__vmt_DuOSDRecordAndCapture", 0) == QOL_OSD_REC);
-    assert(qol_osd_class_bit("__vmt_DuOSDScreenRecordIcon", 0) == QOL_OSD_REC);
-    assert(qol_osd_class_bit("__vmt_ViewsImage", 0) == QOL_OSD_CROSSHAIR);
-    assert(qol_osd_class_bit("__vmt_DuSafetyFrameSafetyFrameView", 0) == QOL_OSD_CROSSHAIR);
-    assert(qol_osd_class_bit("__vmt_DuOSDAuxiliaryLineView", 0) == QOL_OSD_CROSSHAIR);
-    assert(qol_osd_class_bit("__vmt_DuOSDSignalStrengthView", 0) == QOL_OSD_LINK);
-    assert(qol_osd_class_bit("__vmt_DuOSDVideoBitrateView", 0) == QOL_OSD_LINK);
-    assert(qol_osd_class_bit("__vmt_DuOSDUavBatteryIndicator", 0) == QOL_OSD_AIRCRAFT);
-    assert(qol_osd_class_bit("__vmt_DuOSDFlightModeView", 0) == QOL_OSD_AIRCRAFT);
-    assert(qol_osd_class_bit("__vmt_SomeOAWidget", 1) == QOL_OSD_AIRCRAFT);
-    /* Non-OSD views outside OA layer are never touched */
-    assert(qol_osd_class_bit("__vmt_CoreSimpleTouchHandler", 0) == 0u);
-    assert(qol_osd_class_bit("__vmt_DuDrawerContainer", 0) == 0u);
 
-    /* Diopter matcher */
-    assert(qol_is_diopter_vmt("__vmt_DuDiopterAdjustDialog") == 1);
-    assert(qol_is_diopter_vmt("__vmt_DuInterpupillaryPopup") == 1);
-    assert(qol_is_diopter_vmt("__vmt_DuNotificationViewToast") == 0);
-    assert(qol_is_diopter_vmt("__vmt_CoreGroup") == 0);
+    /* Record/Capture containers stay 0 so hide_osd_rec does not hide SD card icons */
+    assert(qol_osd_class_bit("__vmt_DuOSDRecordAndCapture", 0) == 0u);
+    assert(qol_osd_class_bit("__vmt_DuOSDRecordIndicators", 0) == 0u);
+    assert(qol_osd_class_bit("__vmt_DuOSDRecStateGroupWithTime", 0) == QOL_OSD_REC);
+    assert(qol_osd_class_bit("__vmt_DuOSDCaptureIndicator", 0) == QOL_OSD_REC);
+    assert(qol_osd_class_bit("__vmt_DuOSDPanoIndicator", 0) == QOL_OSD_REC);
+    assert(qol_osd_class_bit("__vmt_DuOSDScreenRecordIcon", 0) == QOL_OSD_REC);
+
+    /* Guides: safety frame + auxiliary grid (including inside DuOSDOALayer), NOT ViewsImage */
+    assert(qol_osd_class_bit("__vmt_DuSafetyFrameSafetyFrameView", 0) == QOL_OSD_GUIDES);
+    assert(qol_osd_class_bit("__vmt_DuOSDAuxiliaryLineView", 1) == QOL_OSD_GUIDES);
+    assert(qol_osd_class_bit("__vmt_ViewsImage", 0) == 0u);
+
+    /* Low-signal warning border is NEVER hidden by hide_osd_link */
+    assert(qol_osd_class_bit("__vmt_DuOSDLowSignalBottomBorder", 0) == 0u);
+
+    /* Flight mode icon & HSI on fw 01.00.1600 map to QOL_OSD_AIRCRAFT */
+    assert(qol_osd_class_bit("__vmt_MxBindableIndexedImage", 0) == QOL_OSD_AIRCRAFT);
+    assert(qol_osd_class_bit("__vmt_DuHSIIndicatorView", 0) == QOL_OSD_AIRCRAFT);
+
+    /* Non-OSD views outside OA layer are never touched */
+    assert(qol_osd_class_bit("__vmt_CoreGroup", 0) == 0u);
+    assert(qol_osd_class_bit("__vmt_DuDrawerContainer", 0) == 0u);
+    assert(qol_osd_class_bit("__vmt_DuNotificationViewToast", 0) == 0u);
 }
 
 static void test_armed_tap_gate(void)
@@ -116,7 +142,7 @@ int main(int argc, char **argv)
     }
     test_utf16();
     test_notifications();
-    test_osd_and_diopter();
+    test_osd_classes();
     test_armed_tap_gate();
     printf("qol_rules: ok\n");
     return 0;

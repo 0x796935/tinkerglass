@@ -28,7 +28,7 @@ enum {
     QOL_OSD_REC           = 1u << 9,
     QOL_OSD_LINK          = 1u << 10,
     QOL_OSD_AIRCRAFT      = 1u << 11,
-    QOL_OSD_CROSSHAIR     = 1u << 12,
+    QOL_OSD_GUIDES        = 1u << 12,
     QOL_LOG_DEBUG         = 1u << 13,
 };
 
@@ -37,6 +37,9 @@ enum {
 #define QOL_NOTE_ANALOG_CONNECTING_CODE  16
 #define QOL_NOTE_ANALOG_FAILED_KIND      8
 #define QOL_NOTE_ANALOG_FAILED_CODE      12
+
+/* High-severity MxNotificationNotification level (+0x78): never suppress critical alerts */
+#define QOL_NOTE_LEVEL_CRITICAL 3
 
 /* Post-disarm grace period before re-enabling double-tap Real View */
 #define QOL_DISARM_GRACE_MS 5000
@@ -49,8 +52,8 @@ typedef struct {
 } qol_cfg_spec;
 
 static const qol_cfg_spec QOL_CFG_SPECS[] = {
-    { "hide_cal_error",      QOL_HIDE_CAL_ERROR,    1 },
-    { "hide_geo_warnings",   QOL_HIDE_GEO_WARNINGS, 1 },
+    { "hide_cal_error",      QOL_HIDE_CAL_ERROR,    0 },
+    { "hide_geo_warnings",   QOL_HIDE_GEO_WARNINGS, 0 },
     { "hide_sd_warnings",    QOL_HIDE_SD_WARNINGS,  0 },
     { "hide_low_power",      QOL_HIDE_LOW_POWER,    0 },
     { "hide_diopter_popup",  QOL_HIDE_DIOPTER,      0 },
@@ -61,10 +64,19 @@ static const qol_cfg_spec QOL_CFG_SPECS[] = {
     { "hide_osd_rec",        QOL_OSD_REC,           0 },
     { "hide_osd_link",       QOL_OSD_LINK,          0 },
     { "hide_osd_aircraft",   QOL_OSD_AIRCRAFT,      0 },
-    { "hide_osd_crosshair",  QOL_OSD_CROSSHAIR,     0 },
+    { "hide_osd_guides",     QOL_OSD_GUIDES,        0 },
     { "log_debug",           QOL_LOG_DEBUG,         0 },
 };
 #define QOL_NCFG ((int)(sizeof QOL_CFG_SPECS / sizeof QOL_CFG_SPECS[0]))
+
+/* Optional language-independent exact (source, kind, code) match table.
+ * Populated as verified firmware 01.00.1600 IDs are collected via log_debug=1. */
+typedef struct {
+    int source;
+    int kind;
+    int code;
+    unsigned flag;
+} qol_note_id;
 
 static inline char qol_tolower(char c)
 {
@@ -111,46 +123,78 @@ static inline int qol_any_ci(const char *s, const char *const *pats, int npats)
     return 0;
 }
 
-/* Safety allowlist: critical hardware/flight warnings must NEVER be suppressed */
+/* Safety allowlist: critical hardware, flight, airspace-enforcement, and user-initiated
+ * calibration-progress notifications must NEVER be suppressed. */
 static inline int qol_is_critical_safety(const char *line, const char *toast)
 {
     static const char *const CRIT[] = {
+        /* Thermal & power */
         "overheat", "high temp", "temperature", "too hot",
         "battery low", "low battery", "critically low", "goggles battery",
         "battery critically", "battery level low", "battery power low",
+        /* Flight control & propulsion */
         "failsafe", "returning home", "return to home", "rth",
-        "motor", "propeller", "esc error", "compass error",
-        "überhitz", "temperatur", "akku schwach", "akkustand",
+        "motor", "propeller", "esc error",
+        /* Flight-critical sensors & user-started calibration feedback */
+        "compass", "imu", "rc calibration", "calibrating",
+        "calibration successful", "calibration complete", "calibration failed",
+        /* Mandatory airspace actions / hard restrictions */
+        "restricted zone", "altitude zone", "landing", "unable to take off",
+        "cannot take off", "move away", "land promptly", "no-fly",
+        /* German equivalents */
+        "temperatur", "akku schwach", "akkustand", "kompass",
+        "sperrzone", "landung", "start nicht",
     };
     const int n = (int)(sizeof CRIT / sizeof CRIT[0]);
     return qol_any_ci(line, CRIT, n) || qol_any_ci(toast, CRIT, n);
 }
 
+/* Exact (source, kind, code) matcher for language-independent filtering */
+static inline int qol_note_id_match(const qol_note_id *tbl, int ntbl, unsigned cfg, int source, int kind, int code)
+{
+    for (int i = 0; i < ntbl; i++) {
+        if (tbl[i].source == source && tbl[i].kind == kind && tbl[i].code == code)
+            return (cfg & tbl[i].flag) != 0u;
+    }
+    return 0;
+}
+
 /* Returns non-zero if a DJI notification should be hidden under `cfg`.
- * `line` and `toast` are decoded ASCII captions (either may be NULL/empty). */
-static inline int qol_note_hidden(unsigned cfg, int kind, int code, const char *line, const char *toast)
+ * `source` (+0x7c), `kind` (+0x80), `code` (+0x84), `level` (+0x78); `line` and `toast` are
+ * decoded ASCII captions (either may be NULL/empty). */
+static inline int qol_note_hidden_ex(unsigned cfg, int source, int kind, int code, int level,
+                                     const char *line, const char *toast,
+                                     const qol_note_id *id_tbl, int id_ntbl)
 {
     /* Never interfere with mods/analog's own connection/no-signal hooks */
     if ((kind == QOL_NOTE_ANALOG_CONNECTING_KIND && code == QOL_NOTE_ANALOG_CONNECTING_CODE) ||
         (kind == QOL_NOTE_ANALOG_FAILED_KIND && code == QOL_NOTE_ANALOG_FAILED_CODE))
         return 0;
 
+    /* Never hide highest-severity notifications regardless of language or text */
+    if (level >= QOL_NOTE_LEVEL_CRITICAL) return 0;
+
     if (qol_is_critical_safety(line, toast)) return 0;
 
+    if (id_tbl && id_ntbl > 0 && qol_note_id_match(id_tbl, id_ntbl, cfg, source, kind, code))
+        return 1;
+
     if (cfg & QOL_HIDE_CAL_ERROR) {
+        /* Narrowed strictly to camera/vision/gimbal calibration notices (never compass/IMU/RC) */
         static const char *const CAL[] = {
-            "calibrat", "kalibrier",
+            "camera calibration", "calibrate camera",
+            "vision sensor calibration", "vision calibration",
+            "gimbal calibration", "kamera-kalibrier", "kamerakalibrier",
         };
         const int n = (int)(sizeof CAL / sizeof CAL[0]);
         if (qol_any_ci(line, CAL, n) || qol_any_ci(toast, CAL, n)) return 1;
     }
 
     if (cfg & QOL_HIDE_GEO_WARNINGS) {
+        /* Advisory warning/authorization banners only; restricted/altitude/landing are allowlisted above */
         static const char *const GEO[] = {
-            "warning zone", "authorization zone", "geo zone", "restricted zone",
-            "altitude zone", "enhanced warning", "flysafe", "airspace",
-            "no-fly", "no fly zone", "flight zone", "warnzone", "flugzone",
-            "genehmigungszone", "sperrzone",
+            "warning zone", "enhanced warning", "authorization zone",
+            "flysafe", "warnzone", "genehmigungszone",
         };
         const int n = (int)(sizeof GEO / sizeof GEO[0]);
         if (qol_any_ci(line, GEO, n) || qol_any_ci(toast, GEO, n)) return 1;
@@ -178,19 +222,44 @@ static inline int qol_note_hidden(unsigned cfg, int kind, int code, const char *
     return 0;
 }
 
-/* Classify a stock DJI OSD view by its exported __vmt_* symbol name.
- * Returns one of QOL_OSD_* bits (0 if the view should never be touched). */
+static inline int qol_note_hidden(unsigned cfg, int source, int kind, int code, int level,
+                                  const char *line, const char *toast)
+{
+    return qol_note_hidden_ex(cfg, source, kind, code, level, line, toast, NULL, 0);
+}
+
+/* Classify a stock DJI OSD view by its exported __vmt_* symbol name on fw 01.00.1600.
+ * Returns one of QOL_OSD_* bits (0 if the view is a container, warning, or unknown). */
 static inline unsigned qol_osd_class_bit(const char *sym, int in_oa_layer)
 {
     if (!sym || !sym[0]) return 0u;
+
+    /* Never hide low-signal warning borders or containers that hold independent groups */
+    if (strcmp(sym, "__vmt_DuOSDLowSignalBottomBorder") == 0 ||
+        strncmp(sym, "__vmt_DuOSDLowSignal", 20) == 0 ||
+        strcmp(sym, "__vmt_DuOSDRecordAndCapture") == 0 ||
+        strcmp(sym, "__vmt_DuOSDRecordIndicators") == 0)
+        return 0u;
+
+    /* Plain ViewsImage in DuOSDView includes the red/orange low-signal arrows as well as the
+     * centre crosshair, so leave it untouched until the crosshair bitmap symbol is matched. */
+    if (strcmp(sym, "__vmt_ViewsImage") == 0) return 0u;
+
     if (strcmp(sym, "__vmt_DuOSDGlassBatteryIndicator") == 0) return QOL_OSD_GOGGLES_BAT;
     if (strcmp(sym, "__vmt_DuOSDSDStateGroup") == 0) return QOL_OSD_SD;
-    if (strcmp(sym, "__vmt_DuOSDRecordAndCapture") == 0 ||
-        strcmp(sym, "__vmt_DuOSDScreenRecordIcon") == 0 ||
-        strcmp(sym, "__vmt_DuOSDRecordIndicators") == 0) return QOL_OSD_REC;
-    if (strcmp(sym, "__vmt_ViewsImage") == 0 ||
-        strcmp(sym, "__vmt_DuSafetyFrameSafetyFrameView") == 0 ||
-        strcmp(sym, "__vmt_DuOSDAuxiliaryLineView") == 0) return QOL_OSD_CROSSHAIR;
+    if (strcmp(sym, "__vmt_DuOSDRecStateGroupWithTime") == 0 ||
+        strcmp(sym, "__vmt_DuOSDCaptureIndicator") == 0 ||
+        strcmp(sym, "__vmt_DuOSDPanoIndicator") == 0 ||
+        strcmp(sym, "__vmt_DuOSDScreenRecordIcon") == 0)
+        return QOL_OSD_REC;
+    if (strcmp(sym, "__vmt_DuSafetyFrameSafetyFrameView") == 0 ||
+        strcmp(sym, "__vmt_DuOSDAuxiliaryLineView") == 0)
+        return QOL_OSD_GUIDES;
+
+    /* Flight mode icon & HSI indicator on fw 01.00.1600 */
+    if (strcmp(sym, "__vmt_MxBindableIndexedImage") == 0 ||
+        strcmp(sym, "__vmt_DuHSIIndicatorView") == 0)
+        return QOL_OSD_AIRCRAFT;
 
     if (in_oa_layer) return QOL_OSD_AIRCRAFT;
 
@@ -204,7 +273,7 @@ static inline unsigned qol_osd_class_bit(const char *sym, int in_oa_layer)
     for (int i = 0; i < (int)(sizeof LINK / sizeof LINK[0]); i++)
         if (qol_contains_ci(sym + 11, LINK[i])) return QOL_OSD_LINK;
 
-    /* Remaining DuOSD* children: aircraft battery, flight mode, height, distance, speeds, etc. */
+    /* Remaining DuOSD* children: aircraft battery, height, distance, speeds, etc. */
     return QOL_OSD_AIRCRAFT;
 }
 

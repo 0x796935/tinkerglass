@@ -4,12 +4,13 @@
  * Preload mod in dji_glasses with independent live toggles (mod.json, rules.h):
  *   - Notification filter: wraps DuNotificationViewCapsule_UpdateCaption and
  *     DuNotificationViewToast_PopUpWithNotification via RTLD_NEXT to hide selected
- *     non-critical banners/toasts (calibration errors, GEO/airspace warnings, SD
- *     card nags, low-power mode). Critical safety alerts (overheating, low battery,
- *     failsafe, RTH) and mods/analog's own notifications are never touched.
+ *     non-critical banners/toasts (camera/vision/gimbal calibration notices, advisory
+ *     warning zones, SD card nags, low-power mode). High-severity alerts (level >= 3),
+ *     safety/flight/airspace-enforcement notices, and mods/analog's own notifications
+ *     are never suppressed. Notification filters default to off.
  *   - Selective stock DJI OSD & phantom diopter hider: walks DuOSDView, DuOSDOALayer,
- *     DuOSDRecordIndicators, root, and DuGlobalDialogsGlobalDialogLayer on the UI
- *     thread (4 Hz), classifies each unique vmt once via dladdr(), and suppresses
+ *     DuOSDRecordAndCapture, DuOSDRecordIndicators, root, and GlobalDialogLayer on the
+ *     UI thread (4 Hz), classifies each unique vmt once via dladdr(), and suppresses
  *     selected views via opacity only (bgsupp.h) so DJI's focus/visibility state is
  *     never disturbed and turning a switch off restores the exact stock opacity.
  *   - Double-tap Real View gate while armed: chains onto libapp_util.so's GOT slots
@@ -46,10 +47,11 @@ TG_MOD("qol");
     static ret (*real)(__VA_ARGS__); \
     if (!real) real = (ret (*)(__VA_ARGS__))dlsym(RTLD_NEXT, name)
 
-/* Verified MxNotificationNotification & Embedded Wizard layout on G3 fw 01.00.1600 (mods/analog/stock_ui.c) */
+/* Verified MxNotificationNotification & Embedded Wizard layout on G3 fw 01.00.1600 */
 #define LINE_CAPTION  0x48
 #define NOTE_CAPTION  0x58
 #define NOTE_LEVEL    0x78
+#define NOTE_SOURCE   0x7c      /* distinguishes goggles vs HMS notification tables */
 #define NOTE_KIND     0x80
 #define NOTE_CODE     0x84
 #define ANCESTOR      0x10
@@ -106,7 +108,7 @@ static struct {
     void (*capsule_event)(void *, void *);
     void (*toast_event)(void *, void *);
     void *vmt_group, *vmt_image;
-    void *vmt_osd, *vmt_oa, *vmt_record, *vmt_indicators, *vmt_sd;
+    void *vmt_osd, *vmt_oa, *vmt_record, *vmt_indicators;
     void *vmt_notes, *vmt_capsule, *vmt_toast, *vmt_dialogs;
     /* armed status */
     void *status, *status_class;
@@ -127,25 +129,28 @@ static int filter_note(void *note, const char *where)
 {
     if (!note) return 0;
     const unsigned cfg = cfg_now();
-    const int kind = *(const int32_t *)((const char *)note + NOTE_KIND);
-    const int code = *(const int32_t *)((const char *)note + NOTE_CODE);
-    const int level = *(const int32_t *)((const char *)note + NOTE_LEVEL);
-    const uint16_t *wline = *(const uint16_t *const *)((const char *)note + LINE_CAPTION);
+    const int level  = *(const int32_t *)((const char *)note + NOTE_LEVEL);
+    const int source = *(const int32_t *)((const char *)note + NOTE_SOURCE);
+    const int kind   = *(const int32_t *)((const char *)note + NOTE_KIND);
+    const int code   = *(const int32_t *)((const char *)note + NOTE_CODE);
+    const uint16_t *wline  = *(const uint16_t *const *)((const char *)note + LINE_CAPTION);
     const uint16_t *wtoast = *(const uint16_t *const *)((const char *)note + NOTE_CAPTION);
     char line[192], toast[192];
     qol_utf16_ascii_lower(wline, line, sizeof line);
     qol_utf16_ascii_lower(wtoast, toast, sizeof toast);
 
-    const int hide = qol_note_hidden(cfg, kind, code, line, toast);
+    const int hide = qol_note_hidden(cfg, source, kind, code, level, line, toast);
     if ((cfg & QOL_LOG_DEBUG) && H) {
         uint32_t h = fnv1a(where, strlen(where), 2166136261u);
+        h = fnv1a(&source, sizeof source, h);
         h = fnv1a(&kind, sizeof kind, h);
         h = fnv1a(&code, sizeof code, h);
+        h = fnv1a(&level, sizeof level, h);
         h = fnv1a(line, strlen(line), h);
         h = fnv1a(toast, strlen(toast), h);
         if (log_once(h)) {
-            TG_LOG(H, TG_INFO, "note[%s] kind=%d code=%d level=%d %s | line=\"%s\" toast=\"%s\"",
-                   where, kind, code, level, hide ? "HIDDEN" : "shown", line, toast);
+            TG_LOG(H, TG_INFO, "note[%s] src=%d kind=%d code=%d level=%d %s | line=\"%s\" toast=\"%s\"",
+                   where, source, kind, code, level, hide ? "HIDDEN" : "shown", line, toast);
         }
     }
     return hide;
@@ -195,6 +200,7 @@ static void *child_vmt(void *group, void *vmt)
 #define VMT_CACHE_MAX 96
 static struct {
     void *vmt;
+    const char *sym;        /* static .dynstr pointer from dladdr() */
     unsigned osd_bit;
     unsigned oa_bit;
     int diopter;
@@ -202,11 +208,16 @@ static struct {
 } g_vmt_cache[VMT_CACHE_MAX];
 static int g_vmt_cache_n;
 
-static int vmt_classify(void *vmt, int in_oa, unsigned *osd_bit, int *is_diopter)
+static int vmt_classify(void *vmt, int in_oa, unsigned cfg, unsigned *osd_bit, int *is_diopter)
 {
     if (!vmt) return 0;
     for (int i = 0; i < g_vmt_cache_n; i++) {
         if (g_vmt_cache[i].vmt == vmt) {
+            if ((cfg & QOL_LOG_DEBUG) && !g_vmt_cache[i].logged && H && g_vmt_cache[i].sym[0]) {
+                g_vmt_cache[i].logged = 1;
+                TG_LOG(H, TG_INFO, "ui view class: %s (osd=0x%x oa=0x%x diopter=%d)",
+                       g_vmt_cache[i].sym, g_vmt_cache[i].osd_bit, g_vmt_cache[i].oa_bit, g_vmt_cache[i].diopter);
+            }
             *osd_bit = in_oa ? g_vmt_cache[i].oa_bit : g_vmt_cache[i].osd_bit;
             *is_diopter = g_vmt_cache[i].diopter;
             return 1;
@@ -217,13 +228,13 @@ static int vmt_classify(void *vmt, int in_oa, unsigned *osd_bit, int *is_diopter
     const unsigned b0 = qol_osd_class_bit(sym, 0);
     const unsigned b1 = qol_osd_class_bit(sym, 1);
     const int diop = qol_is_diopter_vmt(sym);
-    if (g_vmt_cache_n < VMT_CACHE_MAX) {
-        g_vmt_cache[g_vmt_cache_n++] = (typeof(g_vmt_cache[0])){ vmt, b0, b1, diop, 0 };
+    int logged = 0;
+    if ((cfg & QOL_LOG_DEBUG) && H && sym[0]) {
+        logged = 1;
+        TG_LOG(H, TG_INFO, "ui view class: %s (osd=0x%x oa=0x%x diopter=%d)", sym, b0, b1, diop);
     }
-    if ((cfg_now() & QOL_LOG_DEBUG) && H && sym[0]) {
-        uint32_t h = fnv1a("vmt:", 4, 2166136261u);
-        h = fnv1a(sym, strlen(sym), h);
-        if (log_once(h)) TG_LOG(H, TG_INFO, "ui view class: %s (osd=0x%x oa=0x%x diopter=%d)", sym, b0, b1, diop);
+    if (g_vmt_cache_n < VMT_CACHE_MAX) {
+        g_vmt_cache[g_vmt_cache_n++] = (typeof(g_vmt_cache[0])){ vmt, sym, b0, b1, diop, logged };
     }
     *osd_bit = in_oa ? b1 : b0;
     *is_diopter = diop;
@@ -252,46 +263,42 @@ static void supp_view(void *v, int want, int seen[SUPP_MAX])
     else bgsupp_tick(&g_supp[i].s, want, v, U.get_opacity, U.set_opacity);
 }
 
+static void walk_osd_children(void *container, int in_oa, unsigned cfg, int seen[SUPP_MAX])
+{
+    if (!container) return;
+    for (int i = 0, n = U.count(container); i < n; i++) {
+        void *v = U.at(container, i);
+        unsigned bit = 0;
+        int diop = 0;
+        vmt_classify(vmt_of(v), in_oa, cfg, &bit, &diop);
+        supp_view(v, (bit && (cfg & bit) != 0u) ? 1 : 0, seen);
+    }
+}
+
 static void walk_osd(void *root, unsigned cfg, int seen[SUPP_MAX])
 {
     void *osd = child_vmt(root, U.vmt_osd);
     if (!osd) return;
-    for (int i = 0, n = U.count(osd); i < n; i++) {
-        void *v = U.at(osd, i);
-        unsigned bit = 0;
-        int diop = 0;
-        vmt_classify(vmt_of(v), 0, &bit, &diop);
-        const int want = (bit && (cfg & bit) != 0u) ? 1 : 0;
-        supp_view(v, want, seen);
-    }
-    /* SD state indicators live inside DuOSDRecordAndCapture -> DuOSDRecordIndicators */
+    walk_osd_children(osd, 0, cfg, seen);
+
+    /* Walk DuOSDRecordAndCapture and DuOSDRecordIndicators children so hide_osd_rec
+     * (RecStateGroupWithTime / CaptureIndicator / PanoIndicator) and hide_osd_sd
+     * (DuOSDSDStateGroup) remain completely independent. */
     void *rec = child_vmt(osd, U.vmt_record);
+    walk_osd_children(rec, 0, cfg, seen);
     void *ind = child_vmt(rec, U.vmt_indicators);
-    if (ind && U.vmt_sd) {
-        const int want_sd = (cfg & QOL_OSD_SD) != 0u;
-        for (int i = 0, n = U.count(ind); i < n; i++) {
-            void *v = U.at(ind, i);
-            if (vmt_of(v) == U.vmt_sd) supp_view(v, want_sd, seen);
-        }
-    }
-    /* Obstacle avoidance layer */
+    walk_osd_children(ind, 0, cfg, seen);
+
+    /* Obstacle avoidance layer: DuOSDAuxiliaryLineView follows hide_osd_guides,
+     * while obstacle widgets follow hide_osd_aircraft. */
     void *oa = child_vmt(root, U.vmt_oa);
-    if (oa) {
-        const int want_oa = (cfg & QOL_OSD_AIRCRAFT) != 0u;
-        for (int i = 0, n = U.count(oa); i < n; i++) {
-            void *v = U.at(oa, i);
-            unsigned bit = 0;
-            int diop = 0;
-            vmt_classify(vmt_of(v), 1, &bit, &diop);
-            supp_view(v, want_oa && bit != 0u, seen);
-        }
-    }
+    walk_osd_children(oa, 1, cfg, seen);
 }
 
 static void walk_diopter(void *root, unsigned cfg, int seen[SUPP_MAX])
 {
     const int want_diop = (cfg & QOL_HIDE_DIOPTER) != 0u;
-    if (!want_diop && !g_nsupp) return;
+    if (!want_diop && !g_nsupp && !(cfg & QOL_LOG_DEBUG)) return;
     void *containers[2] = { root, child_vmt(root, U.vmt_dialogs) };
     for (int c = 0; c < 2; c++) {
         if (!containers[c]) continue;
@@ -299,7 +306,7 @@ static void walk_diopter(void *root, unsigned cfg, int seen[SUPP_MAX])
             void *v = U.at(containers[c], i);
             unsigned bit = 0;
             int diop = 0;
-            vmt_classify(vmt_of(v), 0, &bit, &diop);
+            vmt_classify(vmt_of(v), 0, cfg, &bit, &diop);
             if (diop) supp_view(v, want_diop, seen);
         }
     }
@@ -326,9 +333,16 @@ static void tick_stay_awake(int want)
 static void tick_armed(void *root, int64_t now)
 {
     static int64_t grace_until;
-    if (!U.motors || !U.auto_obj || !root || !child_vmt(root, U.vmt_osd)) return;
-    void *s = U.auto_obj(U.status, U.status_class);
-    const int armed = s ? qol_armed_step(U.connected(s) & 0xff, U.motors(s) & 0xff, now, &grace_until) : 0;
+    int conn = 0, mot = 0;
+    if (U.motors && U.auto_obj && root && child_vmt(root, U.vmt_osd)) {
+        void *s = U.auto_obj(U.status, U.status_class);
+        if (s) {
+            conn = U.connected(s) & 0xff;
+            mot  = U.motors(s) & 0xff;
+        }
+    }
+    /* Always step grace_until so a vanished OSD or status object expires cleanly */
+    const int armed = qol_armed_step(conn, mot, now, &grace_until);
     __atomic_store_n(&g_armed, armed, __ATOMIC_RELAXED);
 }
 
@@ -356,7 +370,7 @@ static void ui_tick(void *root, int force)
     tick_stay_awake((cfg & QOL_STAY_AWAKE) != 0u);
 
     const unsigned osd_mask = QOL_OSD_GOGGLES_BAT | QOL_OSD_SD | QOL_OSD_REC |
-                              QOL_OSD_LINK | QOL_OSD_AIRCRAFT | QOL_OSD_CROSSHAIR | QOL_HIDE_DIOPTER;
+                              QOL_OSD_LINK | QOL_OSD_AIRCRAFT | QOL_OSD_GUIDES | QOL_HIDE_DIOPTER;
     if ((cfg & osd_mask) || g_nsupp || (cfg & QOL_LOG_DEBUG)) {
         int seen[SUPP_MAX] = { 0 };
         if (U.vmt_group) {
@@ -401,6 +415,7 @@ static vst_inst_fn g_vst_inst;
 static vst_state_fn g_vst_state;
 static tap_fn g_real_vst_tap;
 static tap_fn g_real_vlv_tap;
+static int g_tap_patched;
 
 static int realview_is_open(void)
 {
@@ -429,19 +444,22 @@ static long hook_vlv_tap(void *self)
 
 static void patch_double_tap(void)
 {
-    g_vst_inst = (vst_inst_fn)dlsym(RTLD_DEFAULT, DT_SYM_VST_INSTANCE);
-    g_vst_state = (vst_state_fn)dlsym(RTLD_DEFAULT, DT_SYM_VST_STATE);
+    if (g_tap_patched == 2) return;
+    if (!g_vst_inst)  g_vst_inst  = (vst_inst_fn)dlsym(RTLD_DEFAULT, DT_SYM_VST_INSTANCE);
+    if (!g_vst_state) g_vst_state = (vst_state_fn)dlsym(RTLD_DEFAULT, DT_SYM_VST_STATE);
     if (!g_vst_inst || !g_vst_state) {
         TG_LOG(H, TG_WARN, "VstManager state API not found; block_tap_armed inactive");
         return;
     }
-    dt_slot slots[] = {
-        { DT_SYM_VST_TOGGLE, (void *)hook_vst_tap, (void **)&g_real_vst_tap },
-        { DT_SYM_VLV_TOGGLE, (void *)hook_vlv_tap, (void **)&g_real_vlv_tap },
-    };
-    dt_patch p = { DT_APP_UTIL, slots, 2, 0 };
+    dt_slot slots[2];
+    int n = 0;
+    if (!g_real_vst_tap) slots[n++] = (dt_slot){ DT_SYM_VST_TOGGLE, (void *)hook_vst_tap, (void **)&g_real_vst_tap };
+    if (!g_real_vlv_tap) slots[n++] = (dt_slot){ DT_SYM_VLV_TOGGLE, (void *)hook_vlv_tap, (void **)&g_real_vlv_tap };
+    if (n == 0) { g_tap_patched = 2; return; }
+    dt_patch p = { DT_APP_UTIL, slots, n, 0 };
     dl_iterate_phdr(dt_patch_cb, &p);
-    TG_LOG(H, TG_INFO, "double-tap armed gate: patched %d/2 slots in %s", p.patched, DT_APP_UTIL);
+    g_tap_patched = (g_real_vst_tap != NULL) + (g_real_vlv_tap != NULL);
+    TG_LOG(H, TG_INFO, "double-tap armed gate: patched %d/2 slots in %s", g_tap_patched, DT_APP_UTIL);
 }
 
 /* ---- Config & Lifecycle --------------------------------------------------- */
@@ -475,7 +493,6 @@ static void resolve_ui_symbols(void)
     U.vmt_oa         = dlsym(RTLD_DEFAULT, "__vmt_DuOSDOALayer");
     U.vmt_record     = dlsym(RTLD_DEFAULT, "__vmt_DuOSDRecordAndCapture");
     U.vmt_indicators = dlsym(RTLD_DEFAULT, "__vmt_DuOSDRecordIndicators");
-    U.vmt_sd         = dlsym(RTLD_DEFAULT, "__vmt_DuOSDSDStateGroup");
     U.vmt_notes      = dlsym(RTLD_DEFAULT, "__vmt_DuNotificationViewView");
     U.vmt_capsule    = dlsym(RTLD_DEFAULT, "__vmt_DuNotificationViewCapsule");
     U.vmt_toast      = dlsym(RTLD_DEFAULT, "__vmt_DuNotificationViewToast");
@@ -512,12 +529,12 @@ static void *late_init(void *arg)
         nanosleep(&ts, NULL);
     }
     resolve_ui_symbols();
-    if (!g_vst_inst) patch_double_tap();
+    if (g_tap_patched < 2) patch_double_tap();
     g_display = H->service_get(TG_SERVICE_DISPLAY, 2);
     __atomic_store_n(&g_cfg_dirty, 1, __ATOMIC_RELEASE);
     __atomic_store_n(&g_active, 1, __ATOMIC_RELEASE);
-    TG_LOG(H, TG_INFO, "qol active (cfg=0x%x, ui=%d, armed_api=%d, idle_api=%d)",
-           cfg_now(), U.ready, U.motors != NULL, U.become_busy != NULL);
+    TG_LOG(H, TG_INFO, "qol active (cfg=0x%x, ui=%d, tap=%d/2, armed_api=%d, idle_api=%d)",
+           cfg_now(), U.ready, g_tap_patched, U.motors != NULL, U.become_busy != NULL);
     if (g_display) g_display->ui_post(ui_apply_cb, NULL);
     return NULL;
 }

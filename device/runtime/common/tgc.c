@@ -631,15 +631,6 @@ int tgc_cfg_get(const char *mod, const char *key, char *out, size_t n) {
     return (int)strlen(out);
 }
 
-static int cfg_rgb(const char *value) {
-    if (!value || strlen(value) != 7 || value[0] != '#') return 0;
-    for (int i = 1; i < 7; i++)
-        if (!((value[i] >= '0' && value[i] <= '9') ||
-              (value[i] >= 'a' && value[i] <= 'f') ||
-              (value[i] >= 'A' && value[i] <= 'F'))) return 0;
-    return 1;
-}
-
 int tgc_cfg_set(const char *mod, int count, const char *const *keys, const char *const *values,
                 int *reload, char *bad, size_t badn) {
     enum { MAXK = 32 };
@@ -656,10 +647,6 @@ int tgc_cfg_set(const char *mod, int count, const char *const *keys, const char 
         }
         if (!values[i]) { errno = EINVAL; return -1; }
         tgc_cfg_normalize(&f[i], values[i], val[i], sizeof val[i]);
-        if (!strcmp(f[i].type, "string") && cfg_rgb(f[i].def) && !cfg_rgb(val[i])) {
-            errno = EINVAL;
-            return -1;
-        }
     }
     char dir[TGC_PATH_MAX], lock[TGC_PATH_MAX], p[TGC_PATH_MAX];
     tgc_path(dir, sizeof dir, TG_PATH_CONFIG);

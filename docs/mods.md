@@ -471,13 +471,15 @@ device-native mod code runs with device privileges.
   non-live setting needs a UI reload. Export `void tg_mod_changed(int what)` to hear of changes: the
   loader calls it (on its watcher thread, a few hundred ms after the change) with
   `TG_CHANGED_CONFIG` for new settings and `TG_CHANGED_DATA` when a file in your data folder was
-  added, replaced or removed (the Sounds and Background mods do).
+  added, replaced or removed (the Sounds and Background mods do). Stamps are taken before
+  `tg_mod_init` so changes made during startup are not missed; a mod that writes its own config or
+  data folder during `tg_mod_init` therefore receives one `tg_mod_changed` call right after start.
 - A program with `"use": ["ui"]` gets the UI toolkit (`device/lib/ui/tg_ui.h`): it owns the
   screen and the buttons while open, draws into a canvas, and gets keys by name. Preview its
   screens on the PC: build it with `-DTG_HOST` (see `device/core/settings/test`), run it with
   `TG_UI_KEYS=OK,DOWN,…` and `TG_UI_DUMP=/tmp/f-%02d.ppm`. `tg_ui_set_palette()` swaps the
-  16-role `tg_palette` (`device/sdk/tg_palette.h`), and the console watches `<run>/ui/palette`
-  (`tg_palette_file`) live so a theme mod can restyle it without modifying core.
+  16-role `tg_palette` (`device/sdk/tg_palette.h`), and `tg_ui_load_palette()` syncs it live from
+  `<run>/ui/palette` (`tg_palette_file`) so the console and other `tg_ui` apps follow a theme mod.
 - Other SDK libraries for `use`: `nanopb` (protobuf runtime) and `usbvideo` (the USB video
   interface as a byte stream, one program at a time: `device/lib/usbvideo/tg_usbvideo.h`).
   `use` is for programs (`build.bins`); a preload cannot have it.

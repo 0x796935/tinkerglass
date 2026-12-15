@@ -3,6 +3,7 @@
 #define TG_PALETTE_H
 
 #include <stdint.h>
+#include "tg_contract.h"
 
 enum tg_palette_role {
     TG_PAL_BG_BOTTOM,
@@ -26,7 +27,7 @@ enum tg_palette_role {
 
 #define TG_PALETTE_MAGIC   0x5447504cu  /* "TGPL" */
 #define TG_PALETTE_VERSION 1u
-#define TG_PALETTE_FILE    "ui/palette" /* under TG_PATH_RUN */
+#define TG_PALETTE_FILE    TG_FILE_UI_PALETTE /* under TG_PATH_RUN */
 
 /* Straight-alpha 0xAARRGGBB; warning, error and status colors stay independent. */
 typedef struct {

@@ -94,6 +94,7 @@
 #define TG_FILE_UI_SOUND_SOCKET "display/ui-sound.sock"
 #define TG_FILE_UI_STATE "ui.state"
 #define TG_FILE_UI_STATE_REQ "ui.state.req"
+#define TG_FILE_UI_PALETTE "ui/palette"
 #define TG_FILE_HUB "core/bin/tinkerglass_hub"
 #define TG_FILE_HUB_SOCKET "hub/hub.sock"
 #define TG_FILE_HUB_LOCK "hub/hub.lock"

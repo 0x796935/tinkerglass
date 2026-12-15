@@ -859,9 +859,6 @@ typedef struct {
     line_id anchor[NTABS];
     int reload, ready, action, failed, nafter;   /* ready: the reload and its apps are prepared */
     const char *note;
-    int has_palette, pal_warned;
-    tg_palette palette;
-    long long pal_stamp;
     char uptime[32], storage[32];
     char launch[TG_REQUEST_PATH];          /* an app's request, published once the popup is gone */
     char after[MAX_AFTER * (TXT + 1)];     /* ids the reload at closing would stop: for the next UI */
@@ -934,65 +931,9 @@ static int refresh_interval(void) {
 
 static uint64_t g_drawn;   /* the last frame's hash; 0: draw the next one (first, or after a key's modal) */
 
-/* Dynamic palette provided by a mod via <run>/ui/palette; absent restores ORIGINAL. */
-static int refresh_palette(console_t *c) {
-    char p[TGC_PATH_MAX];
-    tgc_join(p, sizeof p, TG_PATH_RUN, TG_PALETTE_FILE);
-    struct stat st;
-    if (stat(p, &st) < 0) {
-        c->pal_warned = 0;
-        if (!c->has_palette) return 0;
-        c->has_palette = 0;
-        c->pal_stamp = 0;
-        g_drawn = 0;
-        return 1;
-    }
-    if (!S_ISREG(st.st_mode)) {
-        if (!c->pal_warned) {
-            tgc_log('E', "settings", "palette path %s is not a regular file", p);
-            c->pal_warned = 1;
-        }
-        return 0;
-    }
-    long long stamp = (long long)st.st_ino * 1000003LL + (long long)st.st_size * 7919LL +
-                      (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
-    if (!stamp) stamp = 1;
-    if (stamp == c->pal_stamp) return 0;
-    tg_palette_file f;
-    int fd = open(p, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-    if (fd < 0) return 0;
-    struct stat fst;
-    if (fstat(fd, &fst) < 0 || !S_ISREG(fst.st_mode)) {
-        close(fd);
-        if (!c->pal_warned) {
-            tgc_log('E', "settings", "palette path %s is not a regular file", p);
-            c->pal_warned = 1;
-        }
-        return 0;
-    }
-    ssize_t n = read(fd, &f, sizeof f);
-    char extra;
-    ssize_t more_r = n == (ssize_t)sizeof f ? read(fd, &extra, 1) : 0;
-    close(fd);
-    if (n < 0 || more_r < 0) return 0;
-    c->pal_stamp = stamp;
-    if (n != (ssize_t)sizeof f || more_r > 0 || f.magic != TG_PALETTE_MAGIC || f.version != TG_PALETTE_VERSION) {
-        if (!c->pal_warned) {
-            tgc_log('E', "settings", "invalid palette file %s", p);
-            c->pal_warned = 1;
-        }
-        return 0;
-    }
-    c->pal_warned = 0;
-    if (c->has_palette && memcmp(&c->palette, &f.palette, sizeof f.palette) == 0) return 0;
-    c->palette = f.palette;
-    c->has_palette = 1;
-    g_drawn = 0;
-    return 1;
-}
-
-static int refresh(console_t *c) {
-    int changed = refresh_palette(c);
+static int refresh(tg_ui *ui, console_t *c) {
+    int changed = tg_ui_load_palette(ui);
+    if (changed) g_drawn = 0;
     changed |= refresh_home();
     changed |= refresh_logs();
     for (int i = 0; i < g_napps; i++) {
@@ -1071,7 +1012,6 @@ static uint64_t screen_hash(const tg_ui_screen *s) {
 }
 
 static void render(tg_ui *ui, console_t *c, frame_t *f) {
-    tg_ui_set_palette(ui, c->has_palette ? &c->palette : NULL);
     g_strn = 0;
     f->n = f->first_line = f->pinned = 0;
     tg_ui_tab tabs[NTABS];
@@ -1337,7 +1277,7 @@ int main(int argc, char **argv) {
     remember_load(&c);
     frame_t frame;
     int draw = 1;
-    refresh(&c);
+    refresh(ui, &c);
     int64_t polled = tgc_mono_ms();
     for (;;) {
         if (draw) render(ui, &c, &frame);
@@ -1355,7 +1295,7 @@ int main(int argc, char **argv) {
             g_drawn = 0;   /* a dialog, dropdown or detail may have drawn over the canvas */
         }
         if (key == TG_UI_NONE || tgc_mono_ms() - polled >= interval) {
-            draw |= refresh(&c);
+            draw |= refresh(ui, &c);
             polled = tgc_mono_ms();
         }
     }

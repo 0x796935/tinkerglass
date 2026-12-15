@@ -19,7 +19,7 @@ static const tg_palette ORIGINAL = { .color = {
 } };
 
 #define COLOR(role) ((ui->palette ? ui->palette : &ORIGINAL)->color[TG_PAL_##role])
-#define C_BG_TOP     C_CARD
+#define C_BG_TOP     (ui->palette ? C_CARD : 0xff0c1416u)
 #define C_BG_BOTTOM  COLOR(BG_BOTTOM)
 #define C_LINE       COLOR(LINE)
 #define C_TEXT       COLOR(TEXT)
@@ -41,6 +41,8 @@ static uint32_t mix_rgb(uint32_t a, uint32_t b, unsigned w) {
 
 void tg_ui_set_palette(tg_ui *ui, const tg_palette *palette) {
     ui->palette = palette;
+    ui->pal_loaded = 0;
+    ui->pal_stamp = 0;
 }
 
 /* ---- fonts ------------------------------------------------------------- */
@@ -419,14 +421,14 @@ static void dot(tg_ui *ui, int x, int y, uint32_t c) { tg_ui_rect(ui, x, y, 20, 
 #define C_ACCENT_DEEP COLOR(DEEP)
 #define C_SCRIM       0xc0000000u
 
-/* Derived secondary shades and protected diagnostic surface colors. */
-#define C_DIM_BG          mix_rgb(C_CARD, C_ACCENT, 26)
-#define C_DIM_ACCENT      mix_rgb(C_MUTED, C_ACCENT, 140)
-#define C_DIM_TEXT        mix_rgb(C_CARD, C_MUTED, 150)
-#define C_FAINT_TEXT      mix_rgb(C_CARD, C_MUTED, 200)
-#define C_LOG_BG          mix_rgb(C_OFF, C_MUTED, 52)
-#define C_LOG_TEXT        mix_rgb(C_MUTED, C_TEXT, 140)
-#define C_DIRTY_TEXT      mix_rgb(C_TEXT, C_ACCENT, 128)
+/* Derived secondary shades (stock constants kept exact when unthemed) and protected diagnostic surfaces. */
+#define C_DIM_BG          (ui->palette ? mix_rgb(C_CARD, C_ACCENT, 26) : 0xff12262au)
+#define C_DIM_ACCENT      (ui->palette ? mix_rgb(C_MUTED, C_ACCENT, 140) : 0xff6fb3adu)
+#define C_DIM_TEXT        (ui->palette ? mix_rgb(C_CARD, C_MUTED, 150) : 0xff657678u)
+#define C_FAINT_TEXT      (ui->palette ? mix_rgb(C_CARD, C_MUTED, 200) : 0xff819698u)
+#define C_LOG_BG          (ui->palette ? mix_rgb(C_OFF, C_MUTED, 52) : 0xff4f6366u)
+#define C_LOG_TEXT        (ui->palette ? mix_rgb(C_MUTED, C_TEXT, 140) : 0xffc9d4d5u)
+#define C_DIRTY_TEXT      (ui->palette ? mix_rgb(C_TEXT, C_ACCENT, 128) : 0xff9fc7c2u)
 #define C_DIAGNOSTIC_BG   0xff0c1416u
 #define C_DIAGNOSTIC_TEXT 0xffe8f1f1u
 

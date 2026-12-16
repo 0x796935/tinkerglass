@@ -736,6 +736,7 @@ static int key_next(tg_ui *ui, int timeout_ms) {
 
 /* keys counts the keys handed to the app; written when it next waits, it says the last one was handled */
 int tg_ui_key(tg_ui *ui, int timeout_ms) {
+    if (ui->canvas) return TG_UI_EXIT;           /* no buttons: waiting would block until killed */
     ui_state_flush(ui);
     int k = key_next(ui, timeout_ms);
     if (k == UI_KEY_BACK_HELD) {

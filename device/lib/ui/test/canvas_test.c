@@ -18,8 +18,8 @@ int main(void) {
     int w = tg_ui_text(ui, TG_FONT_MONO, 10, 10, "LINK 90 %", 0xffffffffu);
     tg_ui_rect(ui, 10, 100, 40, 20, 4, 0x80ff0000u);
     const uint32_t half = tg_ui_pixels(ui)[110 * TG_UI_W + 30];
-    printf("blank=%zu text_w=%d drawn=%d half_alpha=%u present=%d\n", blank, w > 0, drawn(tg_ui_pixels(ui)) > 0,
-           half >> 24, tg_ui_present(ui));
+    printf("blank=%zu text_w=%d drawn=%d half_alpha=%u present=%d key=%d\n", blank, w > 0, drawn(tg_ui_pixels(ui)) > 0,
+           half >> 24, tg_ui_present(ui), tg_ui_key(ui, -1) == TG_UI_EXIT);
     tg_ui_close(ui);
     return 0;
 }

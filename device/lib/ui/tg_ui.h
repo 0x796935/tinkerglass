@@ -55,7 +55,9 @@ tg_ui *tg_ui_open_popup(const char *app);
 tg_ui *tg_ui_open_popup_at(const char *app, int x, int y, int w, int h);
 /* Draw only: the fonts and a transparent canvas, no screen, no buttons, no lease, no stop signal
  * handlers. For pictures the app publishes itself, e.g. the overlay card's frames (tg_popup.h,
- * files.overlay): tg_ui_present shows nothing and returns -1. NULL if the fonts are unavailable. */
+ * files.overlay): tg_ui_present shows nothing and returns -1, tg_ui_key returns TG_UI_EXIT at once.
+ * Pixels are straight alpha: publish them with tg_popup_write_card(..., premultiplied = 0).
+ * NULL if the fonts are unavailable. */
 tg_ui *tg_ui_open_canvas(const char *app);
 /* Give everything back; the stock GUI shows again. */
 void tg_ui_close(tg_ui *ui);

@@ -51,11 +51,11 @@ int tg_ui_load_palette(tg_ui *ui) {
     struct stat st;
     if (stat(p, &st) < 0) {
         ui->pal_warned = 0;
-        if (!ui->pal_loaded) return 0;
-        ui->pal_loaded = 0;
+        if (!ui->pal_loaded && !ui->style_loaded) return 0;
+        if (ui->pal_loaded) ui->palette = NULL;
+        if (ui->style_loaded) ui->style = NULL;
+        ui->pal_loaded = ui->style_loaded = 0;
         ui->pal_stamp = 0;
-        ui->palette = NULL;
-        ui->style = NULL;
         return 1;
     }
     if (!S_ISREG(st.st_mode)) {
@@ -97,13 +97,20 @@ int tg_ui_load_palette(tg_ui *ui) {
         return 0;
     }
     ui->pal_warned = 0;
-    if (ui->pal_loaded && memcmp(&ui->pal_buf, &f.head.palette, sizeof f.head.palette) == 0 &&
-        memcmp(&ui->style_buf, &f.style, sizeof f.style) == 0) return 0;
+    /* A file without a style takes back only a style that came from a file: one that the
+     * program set stays. */
+    int same_style = styled ? ui->style_loaded && memcmp(&ui->style_buf, &f.style, sizeof f.style) == 0
+                            : !ui->style_loaded;
+    if (ui->pal_loaded && memcmp(&ui->pal_buf, &f.head.palette, sizeof f.head.palette) == 0 && same_style)
+        return 0;
     ui->pal_buf = f.head.palette;
-    ui->style_buf = f.style;
     ui->pal_loaded = 1;
     ui->palette = &ui->pal_buf;
-    ui->style = &ui->style_buf;
+    if (styled) {
+        ui->style_buf = f.style;
+        ui->style = &ui->style_buf;
+    } else if (ui->style_loaded) ui->style = NULL;
+    ui->style_loaded = styled;
     return 1;
 }
 

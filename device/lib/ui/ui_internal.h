@@ -33,7 +33,7 @@ struct tg_ui {
     tg_palette pal_buf;
     const tg_style *style;
     tg_style style_buf;
-    int pal_loaded, pal_warned;
+    int pal_loaded, style_loaded, pal_warned;   /* loaded: that part came from the palette file */
     long long pal_stamp;
     ui_font font[TG_FONT_COUNT];
     /* buttons */

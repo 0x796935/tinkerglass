@@ -66,7 +66,8 @@ void tg_ui_set_palette(tg_ui *ui, const tg_palette *palette);
 /* Style must outlive ui; NULL restores the toolkit's own shapes. */
 void tg_ui_set_style(tg_ui *ui, const tg_style *style);
 /* Sync ui's palette, and style if the file has one, from the shared palette file
- * (<run>/ui/palette); absent restores original colors and shapes, invalid files keep the
+ * (<run>/ui/palette). A file without a style, or no file, restores the toolkit's shapes only
+ * where they came from a file: a style from tg_ui_set_style stays. Invalid files keep the
  * last good ones. Returns 1 if the active palette or style changed, 0 otherwise. */
 int tg_ui_load_palette(tg_ui *ui);
 

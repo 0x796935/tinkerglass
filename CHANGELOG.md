@@ -27,12 +27,17 @@ Newest first.
   shapes that `tg_ui` draws, not only its colors: squarer corners, bevelled edges, a band behind
   headings, check boxes for switches, trackbars for sliders, and a separate color for dialogs and
   lists (for a translucent card). A palette file of version 2 carries the style after the palette;
-  `tg_ui_load_palette` reads both versions. A style of zeros is the toolkit's own look.
+  `tg_ui_load_palette` reads both versions. A style of zeros is the toolkit's own look. A file without a
+  style, or its removal, takes back only a style that came from a file, not one from `tg_ui_set_style`.
 
 ### core.settings 1.5.0
 
 - Follows the style of a version 2 palette file, as it follows the palette.
-- An `enum` setting can have 16 options (12 before); the list scrolls after 8.
+- An `enum` setting can have 16 options (12 before); the list scrolls after 8. The control
+  protocol's schema answer and the runtime's option storage hold the longest permitted list
+  (16 options of 60 characters).
+- A danger question (reboot, power-off, permanent disable) gets no title band: its title keeps
+  the palette's text color.
 
 ### core.settings 1.4.0
 

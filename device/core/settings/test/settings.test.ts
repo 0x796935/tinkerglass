@@ -1096,6 +1096,14 @@ test("a styled palette file changes the console's shapes; an empty style and a c
   assert.equal(count(plain, 320, 40, 1600, 1040, [0x00, 0xff, 0x00]), 0);
 });
 
+test("a theme's title band stays out of a danger question", () => {
+  const MAGENTA = 0xffff00ff, BAND = [1, 100, 0xff00ff00, 0xff000000, MAGENTA, MAGENTA, 0xffffffff, 0, 0, 0, 0, 0];
+  const r = root(), dir = mkdtempSync(join(TMP, "style-danger-"));
+  writePalette(r, PALETTE_EMBER, BAND);
+  run(r, `${SYSTEM},DOWN,OK`, join(dir, "f-%02d.ppm"));   // Power off: a danger dialog
+  assert.equal(count(lastFrame(dir, "f-"), 0, 0, 1920, 1080, [0xff, 0x00, 0xff]), 0, "no band in the dialog; the scrim dims the heading's");
+});
+
 test("Custom cannot hide error alerts or detail text behind matching palette colors", () => {
   const r = withMenu();
   writePalette(r, PALETTE_ORIGINAL.map(() => 0xffff6b6b));

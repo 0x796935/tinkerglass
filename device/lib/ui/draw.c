@@ -51,7 +51,7 @@ static const tg_style PLAIN;
 
 void tg_ui_set_style(tg_ui *ui, const tg_style *style) {
     ui->style = style;
-    ui->pal_loaded = 0;
+    ui->style_loaded = 0;
     ui->pal_stamp = 0;
 }
 
@@ -1162,7 +1162,9 @@ int tg_ui_dialog(tg_ui *ui, const char *title, const char *text, const char *ok,
         tg_ui_rect(ui, x, y, w, h, 32, C_MODAL);
         if (danger) tg_ui_outline(ui, x, y, w, h, 32, 2, 0x99ff6b6bu);
         else edge(ui, x, y, w, h, 32, 2, C_CARD_EDGE, 0);
-        tg_ui_text(ui, TG_FONT_STRONG, x + 40, y + 30, title, title_band(ui, x + 8, y + 20, w - 16, 64, C_TEXT));
+        /* a danger question keeps the palette's text color: no band whose ink a theme sets */
+        tg_ui_text(ui, TG_FONT_STRONG, x + 40, y + 30, title,
+                   danger ? C_TEXT : title_band(ui, x + 8, y + 20, w - 16, 64, C_TEXT));
         if (text) {
             char lines[3][160];
             int nl = 0;

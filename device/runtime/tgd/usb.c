@@ -1,17 +1,18 @@
 /*
  * The tinkerglass USB mode.
  *
- * Adds tinkerglass' own interfaces next to DJI's unchanged ones:
- *   0 control 0  (usually the web app or tg)
- *   1 control 1  (usually the PC app)
- *   2 mass storage, 3-7 DJI bulk, 8 ADB  (as in DJI's own mode)
- *   9 video
- * The two control interfaces are identical: same protocol, same data. RNDIS is
- * left out to fit the controller's 11 IN / 11 OUT endpoints. boot.rc holds the
- * init side: dji.tinkerglass.usb=1 creates and mounts the functions and starts
- * tg-usbd (it holds their ep0); sys.usb.config=tinkerglass links and binds
- * them; its none action removes our links again, so DJI's own modes (the DUML
- * ADB enable) come back clean. ADB is part of the mode, so after a boot start
+ * Adds tinkerglass' own interfaces after DJI's stock ones:
+ *   0-1 RNDIS, 2 mass storage, 3 DJI bulk, 4 DUML  (as in DJI's own mode)
+ *   5-7 placeholders without endpoints (DJI Assistant claims 3-7 by number)
+ *   8 ADB, 9 control 0 (usually the web app or tg), 10 control 1 (usually
+ *   the PC app), 11 video
+ * The two control interfaces are identical: same protocol, same data. The mode
+ * name contains mass_storage because DJI's vold exports the SD card only then;
+ * RNDIS serves USB-host streamers as in stock. boot.rc holds the init side:
+ * dji.tinkerglass.usb=1 creates and mounts the functions and starts tg-usbd
+ * (it holds their ep0); sys.usb.config=<mode> links and binds them; its none
+ * action removes our links again, so DJI's own modes (the DUML ADB enable)
+ * come back clean. ADB is part of the mode, so after a boot start
  * the goggles need no DUML enable.
  *
  * On by default; `tgd usb off` turns it off from the next boot (state file
@@ -40,6 +41,7 @@
 #define GADGET_UDC "/sys/kernel/config/usb_gadget/g1/UDC"
 #define PROP_MAX 92   /* PROP_VALUE_MAX */
 #define FFS_DIR "/dev/usb-ffs/"
+/* the placeholders have no endpoints; tg-usbd writes their descriptors before these exist */
 static const char *const EPS[] = {
     FFS_DIR TG_USB_FUNCTIONS_CONTROL0 "/ep2",
     FFS_DIR TG_USB_FUNCTIONS_CONTROL1 "/ep2",

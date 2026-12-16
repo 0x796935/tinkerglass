@@ -602,7 +602,7 @@ describe("commit", () => {
     assert.match(String(off.error), /USB mode is off/);
     assert.equal(tgd(r, "usb", "on").enabled, true);
     mkdirSync(join(r.dir, "props"), { recursive: true });
-    writeFileSync(join(r.dir, "props/sys.usb.state"), "tinkerglass");
+    writeFileSync(join(r.dir, "props/sys.usb.state"), device.usb.config_mode);
     const udc = join(r.dir, "sys/kernel/config/usb_gadget/g1/UDC");
     mkdirSync(dirname(udc), { recursive: true });
     writeFileSync(udc, "musb-hdrc.0\n");

@@ -406,6 +406,11 @@ program. Video is the only interface with its own purpose. Values: `contract/dev
   checks that it bound and otherwise restores the previous mode. `boot.rc`'s extra `none` action
   removes our links (DJI's removes f1–f8, ours f9–f11), so DJI's modes (the DUML enable) come
   back clean.
+- **A new layout needs a restart.** init keeps the `boot.rc` it parsed until the next boot. Its
+  setup action first sets `dji.tinkerglass.usb_layout` to its mode name; when the functions exist
+  but that value is not this version's mode (an update without a restart), `tgd` refuses the
+  switch and its status reports `usb.restart`, which the web app shows as "Restart the goggles
+  once". After a revert across a layout change the older `tgd` cannot tell: power-cycle once.
 - **`tg-usbd` outlives sessions.** `tgd stop` leaves it alone. If it dies the functions pause
   (`no_disconnect`); init restarts it, the kernel then unbinds the gadget, and the new `tg-usbd`
   binds the mode again (about 2 s without USB).

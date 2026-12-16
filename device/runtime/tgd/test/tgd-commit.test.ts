@@ -632,7 +632,7 @@ describe("commit", () => {
     assert.deepEqual([on.ok, on.switching, on.active], [true, false, true]);
   });
 
-  test("usb switch: refused before touching USB while an rc without the placeholders is loaded, status says restart", () => {
+  test("usb switch: refused before touching USB while an rc with another layout is loaded, status says restart", () => {
     const r = makeRoot();
     mkdirSync(join(r.dir, "data/tinkerglass/state"), { recursive: true });
     const ffs = join(r.dir, "dev/usb-ffs");
@@ -644,7 +644,10 @@ describe("commit", () => {
     assert.match(String(old.error), /older boot\.rc is loaded; restart the goggles once/);
     for (const prop of ["ctl.loadrc", "ctl.log", "dji.tinkerglass.ping", "sys.usb.config"])
       assert.equal(existsSync(join(r.dir, "props", prop)), false, `${prop} untouched`);
-    mkdirSync(join(ffs, device.usb.placeholders.if5));
+    mkdirSync(join(r.dir, "props"), { recursive: true });
+    writeFileSync(join(r.dir, "props/dji.tinkerglass.usb_layout"), "tinkerglass");
+    assert.equal(tgd(r, "usb").restart, true, "the previous layout's rc");
+    writeFileSync(join(r.dir, "props/dji.tinkerglass.usb_layout"), device.usb.config_mode);
     assert.equal(tgd(r, "usb").restart, false);
     assert.equal((tgd(r, "status").usb as { restart: boolean }).restart, false);
     const now = tgd(r, "usb", "switch");

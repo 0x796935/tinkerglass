@@ -72,21 +72,27 @@ int usb_mode_active(void) {
     return tgc_read(p, udc, sizeof udc) > 0 && udc[0] != '\n';
 }
 
+#define LAYOUT_PROP "dji.tinkerglass.usb_layout"   /* boot.rc sets it to its mode name */
+
 static int ffs_exists(const char *name) {
     char p[TGC_PATH_MAX];
     return tgc_exists(P(p, name));
 }
 
-/* An rc from before the placeholders (an update without a restart) creates control 0 but not
- * them and knows no handler for the mode. Parsing the new rc would not help: its
- * dji.tinkerglass.usb=1 action does not fire again, the property already is 1. */
+/* Has init set up the functions from an rc with another USB layout (an update without a restart)?
+ * The rc's setup action records its layout first; an rc without it or with another one knows no
+ * handler for this mode. Parsing the new rc would not help: its dji.tinkerglass.usb=1 action does
+ * not fire again, the property already is 1. */
 int usb_old_rc_loaded(void) {
-    return ffs_exists(FFS_DIR TG_USB_FUNCTIONS_CONTROL0) && !ffs_exists(FFS_DIR TG_USB_PLACEHOLDERS_IF5);
+    char v[PROP_MAX] = "";
+    if (!ffs_exists(FFS_DIR TG_USB_FUNCTIONS_CONTROL0)) return 0;
+    plat_prop_get(LAYOUT_PROP, v, sizeof v);
+    return strcmp(v, TG_USB_CONFIG_MODE) != 0;
 }
 
 /* Has init parsed boot.rc? A boot start did (ctl.loadrc); a host session may not have. The rc
  * answers a ping; the FunctionFS directory shows an rc from before the ping existed (callers
- * refuse an rc older than the placeholders first, see usb_old_rc_loaded). */
+ * refuse an rc with another layout first, see usb_old_rc_loaded). */
 static int rc_loaded(void) {
     char v[PROP_MAX] = "";
     if (ffs_exists(FFS_DIR TG_USB_FUNCTIONS_CONTROL0)) return 1;

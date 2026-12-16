@@ -50,6 +50,8 @@ service tinkerglass_usbswitch /vendor/tinkerglass/current/bin/tgd usb enter
 # DJI switches its own modes. The function names, bcdDevice and mode name repeat the contract's
 # usb.* values (an rc file cannot include them); tg build checks that they match.
 on property:dji.tinkerglass.usb=1
+    # first: tgd tells by it whether the loaded rc is this one (usb.c, usb_old_rc_loaded)
+    setprop dji.tinkerglass.usb_layout tinkerglass,rndis,mass_storage
     mkdir /sys/kernel/config/usb_gadget/g1/functions/ffs.tgp5
     mkdir /sys/kernel/config/usb_gadget/g1/functions/ffs.tgp6
     mkdir /sys/kernel/config/usb_gadget/g1/functions/ffs.tgp7

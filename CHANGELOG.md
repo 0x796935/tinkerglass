@@ -21,6 +21,11 @@ Newest first.
   surface (`#0c1416`) with a colored left stripe and high-contrast text so diagnostics stay
   legible under any theme.
 
+### core.settings 1.5.0
+
+- An enum config field takes up to 16 options (was 12): `maxItems` in
+  [mod.schema.json](contract/mod.schema.json) and the console's picker.
+
 ### core.settings 1.4.0
 
 - Syncs `<run>/ui/palette` via `tg_ui_load_palette`, coloring the console live and restoring the

@@ -610,6 +610,21 @@ describe("commit", () => {
     assert.deepEqual([on.ok, on.switching, on.active], [true, false, true]);
   });
 
+  test("usb switch: refused before touching USB while an rc without the placeholders is loaded", () => {
+    const r = makeRoot();
+    mkdirSync(join(r.dir, "data/tinkerglass/state"), { recursive: true });
+    const ffs = join(r.dir, "dev/usb-ffs");
+    mkdirSync(join(ffs, device.usb.functions.control0), { recursive: true });
+    const old = tgd(r, "usb", "switch");
+    assert.equal(old.ok, false);
+    assert.match(String(old.error), /older boot\.rc is loaded; restart the goggles once/);
+    for (const prop of ["ctl.loadrc", "ctl.log", "dji.tinkerglass.ping", "sys.usb.config"])
+      assert.equal(existsSync(join(r.dir, "props", prop)), false, `${prop} untouched`);
+    mkdirSync(join(ffs, device.usb.placeholders.if5));
+    const now = tgd(r, "usb", "switch");
+    assert.deepEqual([now.ok, now.switching], [true, true]);
+  });
+
   test("arm needs the boot rc installed", () => {
     const r = makeRoot();
     tgd(r, "commit", stage(r, { rc: false }));

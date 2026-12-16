@@ -72,11 +72,24 @@ int usb_mode_active(void) {
     return tgc_read(p, udc, sizeof udc) > 0 && udc[0] != '\n';
 }
 
+static int ffs_exists(const char *name) {
+    char p[TGC_PATH_MAX];
+    return tgc_exists(P(p, name));
+}
+
+/* An rc from before the placeholders (an update without a restart) creates control 0 but not
+ * them and knows no handler for the mode. Parsing the new rc would not help: its
+ * dji.tinkerglass.usb=1 action does not fire again, the property already is 1. */
+static int old_rc_loaded(void) {
+    return ffs_exists(FFS_DIR TG_USB_FUNCTIONS_CONTROL0) && !ffs_exists(FFS_DIR TG_USB_PLACEHOLDERS_IF5);
+}
+
 /* Has init parsed boot.rc? A boot start did (ctl.loadrc); a host session may not have. The rc
- * answers a ping; the FunctionFS directory shows an rc from before the ping existed. */
+ * answers a ping; the FunctionFS directory shows an rc from before the ping existed (callers
+ * refuse an rc older than the placeholders first, see old_rc_loaded). */
 static int rc_loaded(void) {
     char v[PROP_MAX] = "";
-    if (tgc_exists(FFS_DIR TG_USB_FUNCTIONS_CONTROL0)) return 1;
+    if (ffs_exists(FFS_DIR TG_USB_FUNCTIONS_CONTROL0)) return 1;
     plat_prop_set("dji.tinkerglass.pong", "0");
     plat_prop_set("dji.tinkerglass.ping", "0");
     plat_prop_set("dji.tinkerglass.ping", "1");
@@ -105,6 +118,10 @@ static void enter(void) {
     char was[PROP_MAX] = "";
     plat_prop_get("sys.usb.config", was, sizeof was);
     if (!strcmp(was, TG_USB_CONFIG_MODE)) return;
+    if (old_rc_loaded()) {
+        tgc_log('W', "usb", "an older boot.rc is loaded; restart the goggles once. USB stays %s", was);
+        return;
+    }
     if (!ensure_rc()) { tgc_log('W', "usb", "USB stays %s", was); return; }
     if (plat_prop_set("dji.tinkerglass.usb", "1") < 0) {
         tgc_log('W', "usb", "cannot request the functions; USB stays %s", was);
@@ -179,6 +196,7 @@ static int cmd_usb_switch(void) {
         return 0;
     }
     tgc_log('I', "usb", "USB mode requested by the host");
+    if (old_rc_loaded()) return tgd_fail("an older boot.rc is loaded; restart the goggles once");
     if (!ensure_rc()) return tgd_fail("init cannot load boot.rc (see tgd log, usb)");
     plat_service(SWITCH_SERVICE, 1);
     char st[32] = "";

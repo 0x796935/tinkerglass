@@ -523,6 +523,7 @@ static void screen_close(tg_ui *ui) {
 }
 
 int tg_ui_present(tg_ui *ui) {
+    if (ui->canvas) return -1;
     ui_state_flush(ui);
     if (ui->popup) return popup_present(ui);
     if (!ui->disp) return -1;
@@ -677,6 +678,7 @@ static int keys_open(tg_ui *ui) { (void)ui; return 0; }
 static void keys_close(tg_ui *ui) { (void)ui; }
 
 int tg_ui_present(tg_ui *ui) {
+    if (ui->canvas) return -1;
     ui_state_flush(ui);
     if (ui->popup) popup_present(ui);
     const char *pat = getenv("TG_UI_DUMP");      /* e.g. /tmp/x/frame-%03d.ppm */
@@ -838,6 +840,24 @@ static tg_ui *open_common(const char *app, int popup, int x, int y, int w, int h
     ui_state_flush(ui);
     return ui;
 fail:
+    tg_ui_close(ui);
+    return NULL;
+}
+
+tg_ui *tg_ui_open_canvas(const char *app) {
+    tg_ui *ui = calloc(1, sizeof *ui);
+    if (!ui) return NULL;
+    snprintf(ui->app, sizeof ui->app, "%s", app ? app : "ui");
+    ui->canvas = 1;
+    ui->lease_fd = ui->key_fd[0] = ui->key_fd[1] = ui->popup_fd = ui->popup_lock = ui->sound_fd = -1;
+    pthread_mutex_init(&ui->mu, NULL);
+    ui->opened_ms = tgc_mono_ms();
+    char fonts[TGC_PATH_MAX];
+    const char *fe = getenv("TG_UI_FONTS");
+    if (fe && *fe) snprintf(fonts, sizeof fonts, "%s", fe);
+    else tgc_join(fonts, sizeof fonts, TG_PATH_CURRENT, TG_FILE_UI_FONTS);
+    ui->px = calloc((size_t)TG_UI_W * TG_UI_H, 4);
+    if (ui->px && ui_fonts_load(ui, fonts) == 0) return ui;
     tg_ui_close(ui);
     return NULL;
 }

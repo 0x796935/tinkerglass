@@ -90,45 +90,48 @@ int usb_old_rc_loaded(void) {
     return strcmp(v, TG_USB_CONFIG_MODE) != 0;
 }
 
-/* Has init parsed boot.rc? A boot start did (ctl.loadrc); a host session may not have. The rc
- * answers a ping; the FunctionFS directory shows an rc from before the ping existed (callers
- * refuse an rc with another layout first, see usb_old_rc_loaded). */
-static int rc_loaded(void) {
+/* Which boot.rc has init parsed? 1 this version's, -1 one with another layout, 0 none. A boot
+ * start parsed one (ctl.loadrc) even when it never set up the functions (BACK bypass, USB mode
+ * off); a host session may not have. Set up: the recorded layout tells. Not set up: the rc answers
+ * a ping with its layout (older ones with 1). */
+static int rc_state(void) {
     char v[PROP_MAX] = "";
+    if (usb_old_rc_loaded()) return -1;
     if (ffs_exists(FFS_DIR TG_USB_FUNCTIONS_CONTROL0)) return 1;
     plat_prop_set("dji.tinkerglass.pong", "0");
     plat_prop_set("dji.tinkerglass.ping", "0");
     plat_prop_set("dji.tinkerglass.ping", "1");
     for (int i = 0; i < 15; i++) {
         plat_prop_get("dji.tinkerglass.pong", v, sizeof v);
-        if (v[0] == '1') return 1;
+        if (v[0] && strcmp(v, "0")) return strcmp(v, TG_USB_CONFIG_MODE) ? -1 : 1;
         tgc_sleep_ms(100);
     }
     return 0;
 }
 
-/* 1 when init has boot.rc: asks it to parse the file when a boot start has not. */
+/* rc_state, after asking init to parse the file when none is loaded (no boot start). */
 static int ensure_rc(void) {
-    if (rc_loaded()) return 1;
+    int s = rc_state();
+    if (s) return s;
     tgc_log('I', "usb", "boot.rc is not loaded (no boot start): asking init to parse it");
     if (plat_prop_set("ctl.loadrc", TG_PATH_BOOT_RC) < 0) {
         tgc_log('W', "usb", "cannot ask init to load boot.rc");
         return 0;
     }
     tgc_sleep_ms(500);
-    if (!rc_loaded()) { tgc_log('W', "usb", "init did not load boot.rc"); return 0; }
-    return 1;
+    s = rc_state();
+    if (!s) tgc_log('W', "usb", "init did not load boot.rc");
+    return s;
 }
+
+#define OLD_RC "an older boot.rc is loaded; restart the goggles once"
 
 static void enter(void) {
     char was[PROP_MAX] = "";
     plat_prop_get("sys.usb.config", was, sizeof was);
     if (!strcmp(was, TG_USB_CONFIG_MODE)) return;
-    if (usb_old_rc_loaded()) {
-        tgc_log('W', "usb", "an older boot.rc is loaded; restart the goggles once. USB stays %s", was);
-        return;
-    }
-    if (!ensure_rc()) { tgc_log('W', "usb", "USB stays %s", was); return; }
+    int rc = ensure_rc();
+    if (rc <= 0) { tgc_log('W', "usb", "%sUSB stays %s", rc < 0 ? OLD_RC ". " : "", was); return; }
     if (plat_prop_set("dji.tinkerglass.usb", "1") < 0) {
         tgc_log('W', "usb", "cannot request the functions; USB stays %s", was);
         return;
@@ -202,8 +205,9 @@ static int cmd_usb_switch(void) {
         return 0;
     }
     tgc_log('I', "usb", "USB mode requested by the host");
-    if (usb_old_rc_loaded()) return tgd_fail("an older boot.rc is loaded; restart the goggles once");
-    if (!ensure_rc()) return tgd_fail("init cannot load boot.rc (see tgd log, usb)");
+    int rc = ensure_rc();
+    if (rc < 0) return tgd_fail(OLD_RC);
+    if (!rc) return tgd_fail("init cannot load boot.rc (see tgd log, usb)");
     plat_service(SWITCH_SERVICE, 1);
     char st[32] = "";
     for (int i = 0; i < 20 && !st[0]; i++) {

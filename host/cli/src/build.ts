@@ -34,7 +34,7 @@ export function checkBootRc(rc: string): void {
   const u = device.usb;
   const want = [
     ...[...Object.values(u.functions), ...Object.values(u.placeholders)].flatMap((f) => [`functions/ffs.${f} `, `mount functionfs ${f} /dev/usb-ffs/${f} `]),
-    `on property:sys.usb.config=${u.config_mode}\n`, `setprop dji.tinkerglass.usb_layout ${u.config_mode}\n`, `configuration "${u.config_mode}"`, `bcdDevice ${u.mode_bcd}`, `${device.paths.current}/${device.files.usbd}`,
+    `on property:sys.usb.config=${u.config_mode}\n`, `setprop dji.tinkerglass.usb_layout ${u.config_mode}\n`, `setprop dji.tinkerglass.pong ${u.config_mode}\n`, `configuration "${u.config_mode}"`, `bcdDevice ${u.mode_bcd}`, `${device.paths.current}/${device.files.usbd}`,
   ];
   const missing = want.filter((w) => !rc.includes(w));
   if (missing.length) throw new Error(`device/runtime/boot/boot.rc does not match contract usb.*: missing ${missing.map((m) => JSON.stringify(m.trim())).join(", ")}`);

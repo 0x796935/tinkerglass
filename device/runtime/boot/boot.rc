@@ -15,9 +15,9 @@
 on property:dji.tinkerglass.boot=1
     start tinkerglass_boot
 
-# tgd asks whether this rc is loaded (a host session that wants the USB mode, tgd usb switch)
+# tgd asks whether this rc is loaded and which USB layout it has (tgd usb switch, usb.c rc_state)
 on property:dji.tinkerglass.ping=1
-    setprop dji.tinkerglass.pong 1
+    setprop dji.tinkerglass.pong tinkerglass,rndis,mass_storage
 
 service tinkerglass_boot /vendor/tinkerglass/current/bin/tgd boot
     user root

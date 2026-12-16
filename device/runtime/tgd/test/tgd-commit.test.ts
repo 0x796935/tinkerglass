@@ -654,6 +654,32 @@ describe("commit", () => {
     assert.deepEqual([now.ok, now.switching], [true, true]);
   });
 
+  test("usb switch: refused when the loaded rc answers the ping with another layout and set up nothing", async () => {
+    const r = makeRoot();
+    mkdirSync(join(r.dir, "data/tinkerglass/state"), { recursive: true });
+    mkdirSync(join(r.dir, "props"), { recursive: true });
+    // a boot start parsed the previous rc but never set up the functions (BACK bypass, USB mode
+    // off); playing init, answer its ping as that rc did
+    const run = (pong: string) => new Promise<{ ok: boolean; error?: string }>((done) => {
+      const c = spawn(TGD, ["usb", "switch"], { env: r.env, stdio: ["ignore", "pipe", "ignore"] });
+      let out = "";
+      c.stdout!.on("data", (b) => { out += b; });
+      const t = setInterval(() => {
+        if (read(r, "props/dji.tinkerglass.ping").trim() === "1" && read(r, "props/dji.tinkerglass.pong").trim() === "0")
+          writeFileSync(join(r.dir, "props/dji.tinkerglass.pong"), pong);
+      }, 20);
+      c.on("exit", () => { clearInterval(t); done(JSON.parse(out.trim().split("\n").pop() ?? "{}")); });
+    });
+    const old = await run("1");
+    assert.equal(old.ok, false);
+    assert.match(String(old.error), /older boot\.rc is loaded; restart the goggles once/);
+    for (const prop of ["ctl.loadrc", "sys.usb.config", "dji.tinkerglass.usb"])
+      assert.equal(existsSync(join(r.dir, "props", prop)), false, `${prop} untouched`);
+    rmSync(join(r.dir, "props/dji.tinkerglass.ping"));
+    const now = await run(device.usb.config_mode);
+    assert.equal(now.ok, true, "this version's rc answers with its own layout");
+  });
+
   test("arm needs the boot rc installed", () => {
     const r = makeRoot();
     tgd(r, "commit", stage(r, { rc: false }));

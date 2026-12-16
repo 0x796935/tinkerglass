@@ -4,6 +4,23 @@ What each tinkerglass release changes, and what it adds to the mod SDK and the c
 mod can require them in its manifest's `sdk` and `requires` ([docs/mods.md](docs/mods.md)).
 Newest first.
 
+## Unreleased
+
+### SDK 1.2.0
+
+- `cfg_get_many` on `tg_host` reads multiple config keys from one config-file revision atomically.
+- Added [tg_palette.h](device/sdk/tg_palette.h), `tg_ui_set_palette`, and `tg_ui_load_palette` with
+  16 shared UI palette roles backed by `<run>/ui/palette` (managed by `tgd` and cleared on session
+  start).
+- Restyled warning/error log rows, Home alerts, and diagnostic detail modals onto a protected dark
+  surface (`#0c1416`) with a colored left stripe and high-contrast text so diagnostics stay
+  legible under any theme.
+
+### core.settings 1.4.0
+
+- Syncs `<run>/ui/palette` via `tg_ui_load_palette`, coloring the console live and restoring the
+  original palette when removed.
+
 ## 0.4.0 - 2026-12-14
 
 ### Added

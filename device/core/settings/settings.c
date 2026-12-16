@@ -929,8 +929,12 @@ static int refresh_interval(void) {
     return REFRESH_MS;
 }
 
-static int refresh(console_t *c) {
-    int changed = refresh_home();
+static uint64_t g_drawn;   /* the last frame's hash; 0: draw the next one (first, or after a key's modal) */
+
+static int refresh(tg_ui *ui, console_t *c) {
+    int changed = tg_ui_load_palette(ui);
+    if (changed) g_drawn = 0;
+    changed |= refresh_home();
     changed |= refresh_logs();
     for (int i = 0; i < g_napps; i++) {
         app_t *a = &g_apps[i];
@@ -981,7 +985,6 @@ static void restore_selection(console_t *c, const frame_t *f) {
 }
 
 /* FNV-1a over what a frame shows: its strings by content, since they are rebuilt every render */
-static uint64_t g_drawn;   /* the last frame's hash; 0: draw the next one (first, or after a key's modal) */
 static void hash_bytes(uint64_t *h, const void *p, size_t n) {
     for (size_t i = 0; i < n; i++) *h = (*h ^ ((const unsigned char *)p)[i]) * 0x100000001b3ull;
 }
@@ -1274,7 +1277,7 @@ int main(int argc, char **argv) {
     remember_load(&c);
     frame_t frame;
     int draw = 1;
-    refresh(&c);
+    refresh(ui, &c);
     int64_t polled = tgc_mono_ms();
     for (;;) {
         if (draw) render(ui, &c, &frame);
@@ -1292,7 +1295,7 @@ int main(int argc, char **argv) {
             g_drawn = 0;   /* a dialog, dropdown or detail may have drawn over the canvas */
         }
         if (key == TG_UI_NONE || tgc_mono_ms() - polled >= interval) {
-            draw |= refresh(&c);
+            draw |= refresh(ui, &c);
             polled = tgc_mono_ms();
         }
     }

@@ -28,6 +28,7 @@ typedef struct {
 struct tg_ui {
     char app[32];
     uint32_t *px;                    /* canvas */
+    int canvas;                      /* tg_ui_open_canvas: drawing only, nothing to present */
     const tg_palette *palette;
     tg_palette pal_buf;
     int pal_loaded, pal_warned;

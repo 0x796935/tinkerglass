@@ -480,6 +480,9 @@ device-native mod code runs with device privileges.
   `TG_UI_KEYS=OK,DOWN,…` and `TG_UI_DUMP=/tmp/f-%02d.ppm`. `tg_ui_set_palette()` swaps the
   16-role `tg_palette` (`device/sdk/tg_palette.h`), and `tg_ui_load_palette()` syncs it live from
   `<run>/ui/palette` (`tg_palette_file`) so the console and other `tg_ui` apps follow a theme mod.
+  `tg_ui_open_canvas()` gives only the fonts and the canvas, no screen and no buttons: for a
+  picture the program publishes itself, such as the overlay card (`tg_popup.h` frames in
+  `$TG_RUN_ROOT/display/overlay`, shown while it holds `display/overlay.lock`).
 - Other SDK libraries for `use`: `nanopb` (protobuf runtime) and `usbvideo` (the USB video
   interface as a byte stream, one program at a time: `device/lib/usbvideo/tg_usbvideo.h`).
   `use` is for programs (`build.bins`); a preload cannot have it.

@@ -9,6 +9,8 @@ Newest first.
 ### SDK 1.2.0
 
 - `cfg_get_many` on `tg_host` reads multiple config keys from one config-file revision atomically.
+- `tg_ui_open_canvas` in [tg_ui.h](device/lib/ui/tg_ui.h): the fonts and a canvas without the
+  screen or the buttons, e.g. for an overlay card.
 - Added [tg_palette.h](device/sdk/tg_palette.h), `tg_ui_set_palette`, and `tg_ui_load_palette` with
   16 shared UI palette roles backed by `<run>/ui/palette` (managed by `tgd` and cleared on session
   start).

@@ -55,6 +55,7 @@ int tg_ui_load_palette(tg_ui *ui) {
         ui->pal_loaded = 0;
         ui->pal_stamp = 0;
         ui->palette = NULL;
+        ui->style = NULL;
         return 1;
     }
     if (!S_ISREG(st.st_mode)) {
@@ -68,7 +69,7 @@ int tg_ui_load_palette(tg_ui *ui) {
                       (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
     if (!stamp) stamp = 1;
     if (stamp == ui->pal_stamp) return 0;
-    tg_palette_file f;
+    tg_style_file f = { .style = { 0 } };
     int fd = open(p, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) return 0;
     struct stat fst;
@@ -86,7 +87,9 @@ int tg_ui_load_palette(tg_ui *ui) {
     close(fd);
     if (n < 0 || more_r < 0) return 0;
     ui->pal_stamp = stamp;
-    if (n != (ssize_t)sizeof f || more_r > 0 || f.magic != TG_PALETTE_MAGIC || f.version != TG_PALETTE_VERSION) {
+    int plain = n == (ssize_t)sizeof f.head && f.head.version == TG_PALETTE_VERSION;
+    int styled = n == (ssize_t)sizeof f && f.head.version == TG_PALETTE_VERSION_STYLED;
+    if (!(plain || styled) || more_r > 0 || f.head.magic != TG_PALETTE_MAGIC) {
         if (!ui->pal_warned) {
             ui_log(ui, 'E', "invalid palette file %s", p);
             ui->pal_warned = 1;
@@ -94,10 +97,13 @@ int tg_ui_load_palette(tg_ui *ui) {
         return 0;
     }
     ui->pal_warned = 0;
-    if (ui->pal_loaded && memcmp(&ui->pal_buf, &f.palette, sizeof f.palette) == 0) return 0;
-    ui->pal_buf = f.palette;
+    if (ui->pal_loaded && memcmp(&ui->pal_buf, &f.head.palette, sizeof f.head.palette) == 0 &&
+        memcmp(&ui->style_buf, &f.style, sizeof f.style) == 0) return 0;
+    ui->pal_buf = f.head.palette;
+    ui->style_buf = f.style;
     ui->pal_loaded = 1;
     ui->palette = &ui->pal_buf;
+    ui->style = &ui->style_buf;
     return 1;
 }
 

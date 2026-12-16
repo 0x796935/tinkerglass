@@ -21,10 +21,18 @@ Newest first.
   surface (`#0c1416`) with a colored left stripe and high-contrast text so diagnostics stay
   legible under any theme.
 
+### SDK 1.3.0
+
+- `tg_style` in [tg_palette.h](device/sdk/tg_palette.h) and `tg_ui_set_style`: a theme can change the
+  shapes that `tg_ui` draws, not only its colors: squarer corners, bevelled edges, a band behind
+  headings, check boxes for switches, trackbars for sliders, and a separate color for dialogs and
+  lists (for a translucent card). A palette file of version 2 carries the style after the palette;
+  `tg_ui_load_palette` reads both versions. A style of zeros is the toolkit's own look.
+
 ### core.settings 1.5.0
 
-- An enum config field takes up to 16 options (was 12): `maxItems` in
-  [mod.schema.json](contract/mod.schema.json) and the console's picker.
+- Follows the style of a version 2 palette file, as it follows the palette.
+- An `enum` setting can have 16 options (12 before); the list scrolls after 8.
 
 ### core.settings 1.4.0
 

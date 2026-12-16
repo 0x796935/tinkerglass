@@ -80,13 +80,13 @@ static int ffs_exists(const char *name) {
 /* An rc from before the placeholders (an update without a restart) creates control 0 but not
  * them and knows no handler for the mode. Parsing the new rc would not help: its
  * dji.tinkerglass.usb=1 action does not fire again, the property already is 1. */
-static int old_rc_loaded(void) {
+int usb_old_rc_loaded(void) {
     return ffs_exists(FFS_DIR TG_USB_FUNCTIONS_CONTROL0) && !ffs_exists(FFS_DIR TG_USB_PLACEHOLDERS_IF5);
 }
 
 /* Has init parsed boot.rc? A boot start did (ctl.loadrc); a host session may not have. The rc
  * answers a ping; the FunctionFS directory shows an rc from before the ping existed (callers
- * refuse an rc older than the placeholders first, see old_rc_loaded). */
+ * refuse an rc older than the placeholders first, see usb_old_rc_loaded). */
 static int rc_loaded(void) {
     char v[PROP_MAX] = "";
     if (ffs_exists(FFS_DIR TG_USB_FUNCTIONS_CONTROL0)) return 1;
@@ -118,7 +118,7 @@ static void enter(void) {
     char was[PROP_MAX] = "";
     plat_prop_get("sys.usb.config", was, sizeof was);
     if (!strcmp(was, TG_USB_CONFIG_MODE)) return;
-    if (old_rc_loaded()) {
+    if (usb_old_rc_loaded()) {
         tgc_log('W', "usb", "an older boot.rc is loaded; restart the goggles once. USB stays %s", was);
         return;
     }
@@ -196,7 +196,7 @@ static int cmd_usb_switch(void) {
         return 0;
     }
     tgc_log('I', "usb", "USB mode requested by the host");
-    if (old_rc_loaded()) return tgd_fail("an older boot.rc is loaded; restart the goggles once");
+    if (usb_old_rc_loaded()) return tgd_fail("an older boot.rc is loaded; restart the goggles once");
     if (!ensure_rc()) return tgd_fail("init cannot load boot.rc (see tgd log, usb)");
     plat_service(SWITCH_SERVICE, 1);
     char st[32] = "";
@@ -226,7 +226,8 @@ int cmd_usb(const char *arg) {
     }
     char cfg[PROP_MAX] = "";
     plat_prop_get("sys.usb.config", cfg, sizeof cfg);
-    printf("{\"ok\":true,\"enabled\":%s,\"active\":%s,\"config\":\"%s\"}\n",
-           usb_mode_enabled() ? "true" : "false", usb_mode_active() ? "true" : "false", cfg);
+    printf("{\"ok\":true,\"enabled\":%s,\"active\":%s,\"restart\":%s,\"config\":\"%s\"}\n",
+           usb_mode_enabled() ? "true" : "false", usb_mode_active() ? "true" : "false",
+           usb_old_rc_loaded() ? "true" : "false", cfg);
     return 0;
 }

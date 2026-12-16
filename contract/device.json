@@ -195,14 +195,19 @@
     "pid": 32,
     "config_adb": "acm,adb",
     "config_stock": "rndis,mass_storage,bulk,acm",
-    "$comment_mode": "tinkerglass USB mode (tgd usb.c, tg-usbd, boot.rc): control 0 at interface 0, control 1 at 1, DJI's mass storage 2, bulk 3-7 and ADB 8 unchanged, video at 9; RNDIS is left out (11 IN / 11 OUT endpoints). Interfaces 3-7 are never ours: DJI Assistant's driver claims them on Windows. boot.rc repeats these values (an rc file cannot include); tg dev build checks that it matches.",
-    "config_mode": "tinkerglass",
-    "mode_bcd": "0x0540",
+    "$comment_mode": "tinkerglass USB mode (tgd usb.c, tg-usbd, boot.rc): interfaces 0-4 as in DJI's stock mode (RNDIS 0-1, mass storage 2, DJI bulk 3, DUML 4), our endpoint-less placeholders 5-7, ADB 8, control 0 at 9, control 1 at 10, video at 11 (9 IN / 8 OUT of the controller's 11 / 11 endpoints). The name must contain mass_storage: DJI's vold exports the SD card only then. Interfaces 3-7 are never ours to use: DJI Assistant's driver claims them by number on Windows. boot.rc repeats these values (an rc file cannot include); tg dev build checks that it matches.",
+    "config_mode": "tinkerglass,rndis,mass_storage",
+    "mode_bcd": "0x0541",
     "mode_guid": "{FB3E79DB-1002-4C4B-8308-ED6AE1D27E4A}",
     "functions": {
       "control0": "tgc0",
       "control1": "tgc1",
       "video": "tgv"
+    },
+    "placeholders": {
+      "if5": "tgp5",
+      "if6": "tgp6",
+      "if7": "tgp7"
     },
     "protocols": {
       "control0": 1,

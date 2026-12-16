@@ -315,7 +315,7 @@ describe("commit", () => {
     assert.ok(vendorRo(r));
   });
 
-  test("a revert publishes the target's boot rc, or removes it when the target has none", () => {
+  test("a revert publishes the target's boot rc, or removes it and disarms when the target has none", () => {
     const r = makeRoot();
     const rc = join(r.dir, "vendor/tinkerglass/boot.rc");
     const a = tgd(r, "commit", stage(r, { version: "0.1.0", rcData: "on property:dji.tinkerglass.usb=1\n" })).dir;
@@ -329,8 +329,12 @@ describe("commit", () => {
     const n = makeRoot();
     const plain = tgd(n, "commit", stage(n, { version: "0.1.0", rc: false })).dir;
     const withRc = tgd(n, "commit", stage(n, { version: "0.2.0" })).dir;
-    assert.equal(tgd(n, "revert", String(withRc), installId(n), String(plain)).current, plain);
+    assert.equal(tgd(n, "arm").ok, true);
+    assert.equal(triggerPresent(n), true);
+    assert.deepEqual(tgd(n, "revert", String(withRc), installId(n), String(plain)), { ok: true, swapped: true, current: plain });
     assert.ok(!existsSync(join(n.dir, "vendor/tinkerglass/boot.rc")));
+    assert.equal(triggerPresent(n), false, "no trigger armed for the removed rc");
+    assert.equal(tgd(n, "status").armed, false);
   });
 
   test("revert: refused unless `from` is current; when the swap is done, it says so even if /vendor stays writable", () => {

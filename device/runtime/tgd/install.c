@@ -640,6 +640,9 @@ int cmd_rollback(const char *from, const char *id, const char *to) {
         prune_versions(other, NULL, PRUNE_VERSIONS, NULL);
     }
     int ro_fail = vendor_ro() < 0;
+    /* as a commit of a version without an rc: no trigger stays armed for a boot rc that is gone */
+    char aerr[200] = "";
+    int arm_fail = sw >= 0 && !rc_fail && !g_ram && !rcsrc[0] && tgd_arm(0, aerr, sizeof aerr) < 0;
     if (sw < 0)
         return rollback_result(0, cur, rc_fail ? (ro_fail ? "rollback failed: boot rc; /vendor is NOT read-only" : "rollback failed: boot rc")
                                                : (ro_fail ? "rollback failed; /vendor is NOT read-only" : "rollback failed"));
@@ -647,6 +650,11 @@ int cmd_rollback(const char *from, const char *id, const char *to) {
     if (rc_fail)
         return rollback_result(1, other, ro_fail ? "rolled back, but the boot rc is not published and /vendor is NOT read-only"
                                                  : "rolled back, but the boot rc is not published");
+    if (arm_fail) {
+        char msg[300];
+        snprintf(msg, sizeof msg, "rolled back, but %s%s", aerr, ro_fail ? "; /vendor is NOT read-only" : "");
+        return rollback_result(1, other, msg);
+    }
     if (sw > 0 || ro_fail)
         return rollback_result(1, other, sw > 0 && ro_fail ? "rolled back, but not synced and /vendor is NOT read-only"
                                          : sw > 0 ? "rolled back, but current is not synced"

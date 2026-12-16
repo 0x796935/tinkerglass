@@ -156,11 +156,12 @@ class App {
     const u = this.status?.usb;
     return !!u && u.enabled && !u.active && !u.restart && !this.link && !this.status?.ram && !!this.status?.installed;
   }
-  /** In DJI's USB mode with a boot.rc from before this USB layout still loaded (an update without
-   *  a restart): the switch waits for the next restart. */
+  /** A boot.rc with another USB layout still loaded (an update without a restart): the switch
+   *  waits for the next restart. Shown with the control link up too: the previous layout's mode
+   *  can carry it. */
   get usbRestart(): boolean {
     const u = this.status?.usb;
-    return !!u?.restart && u.enabled && !u.active && !this.link && !this.status?.ram && !!this.status?.installed;
+    return !!u?.restart && u.enabled && !u.active && !this.status?.ram && !!this.status?.installed;
   }
   get bootState(): BootStartState { return bootStartState(this.status, !!this.fw?.bootStart); }
 

@@ -511,8 +511,11 @@ static void draw_head(tg_ui *ui, const tg_ui_screen *s, pb c, int px, int pw) {
         tend = nx - 22;
     }
     if (s->head.status && *s->head.status) {
-        int sw = tg_ui_text_width(ui, TG_FONT_SMALL, s->head.status);
-        if (sw > pw / 2) sw = pw / 2;
+        /* half the width at most, or what a short title leaves free */
+        int sw = tg_ui_text_width(ui, TG_FONT_SMALL, s->head.status), max = pw / 2;
+        int free = tend - px - (s->head.title ? tg_ui_text_width(ui, TG_FONT_TITLE, s->head.title) : 0) - 22;
+        if (free > max) max = free;
+        if (sw > max) sw = max;
         text_fit(ui, TG_FONT_SMALL, tend - sw, y + 54, s->head.status, sw, C_MUTED);
         tend -= sw + 22;
     }

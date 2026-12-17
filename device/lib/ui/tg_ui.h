@@ -63,9 +63,12 @@ tg_ui *tg_ui_open_canvas(const char *app);
 void tg_ui_close(tg_ui *ui);
 /* Palette must outlive ui; NULL restores the toolkit's original colors. */
 void tg_ui_set_palette(tg_ui *ui, const tg_palette *palette);
-/* Sync ui's palette from the shared palette file (<run>/ui/palette); absent
- * restores original colors, invalid files keep the last good palette.
- * Returns 1 if the active palette changed, 0 otherwise. */
+/* Style must outlive ui; NULL restores the toolkit's own shapes. */
+void tg_ui_set_style(tg_ui *ui, const tg_style *style);
+/* Sync ui's palette, and style if the file has one, from the shared palette file
+ * (<run>/ui/palette). A file without a style, or no file, restores the toolkit's shapes only
+ * where they came from a file: a style from tg_ui_set_style stays. Invalid files keep the
+ * last good ones. Returns 1 if the active palette or style changed, 0 otherwise. */
 int tg_ui_load_palette(tg_ui *ui);
 
 uint32_t *tg_ui_pixels(tg_ui *ui);                /* canvas, TG_UI_W x TG_UI_H */

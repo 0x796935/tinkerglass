@@ -30,6 +30,12 @@ Newest first.
   surface (`#0c1416`) with a colored left stripe and high-contrast text so diagnostics stay
   legible under any theme.
 
+### core.settings 1.6.0
+
+- The Home header shows the build version first (`v0.5.0-dev-f4b441e  ·  Up 17m  ·  Data 10% used`).
+- `tg_ui`'s header status may use the space a short title leaves free, not only half the pane width,
+  so the storage text is no longer cut off.
+
 ### core.settings 1.5.0
 
 - Follows the style of a version 2 palette file, as it follows the palette.

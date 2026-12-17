@@ -220,6 +220,12 @@ static void home_conns(void) {
     }
 }
 
+#ifndef TG_BUILD_VERSION
+#define TG_BUILD_VERSION "dev"
+#endif
+
+static void version_text(char *out, size_t n) { snprintf(out, n, "v%s", TG_BUILD_VERSION); }
+
 static void uptime_text(char *out, size_t n) {
     char p[TGC_PATH_MAX], b[64];
     out[0] = 0;
@@ -859,7 +865,7 @@ typedef struct {
     line_id anchor[NTABS];
     int reload, ready, action, failed, nafter;   /* ready: the reload and its apps are prepared */
     const char *note;
-    char uptime[32], storage[32];
+    char version[64], uptime[32], storage[32];   /* version: "v" + TG_BUILD_VERSION (suffix up to 40) */
     char launch[TG_REQUEST_PATH];          /* an app's request, published once the popup is gone */
     char after[MAX_AFTER * (TXT + 1)];     /* ids the reload at closing would stop: for the next UI */
     char after_req[TG_REQUEST_PATH];       /* their request to tgd, prepared */
@@ -945,11 +951,12 @@ static int refresh(tg_ui *ui, console_t *c) {
         if (a->want < 0) continue;
         if (on == a->want || tgc_mono_ms() >= a->until) { a->want = -1; changed = 1; }
     }
-    char up[sizeof c->uptime], data[sizeof c->storage];
+    char ver[sizeof c->version], up[sizeof c->uptime], data[sizeof c->storage];
+    version_text(ver, sizeof ver);
     uptime_text(up, sizeof up);
     storage_text(data, sizeof data);
-    changed |= strcmp(up, c->uptime) != 0 || strcmp(data, c->storage) != 0;
-    strcpy(c->uptime, up); strcpy(c->storage, data);
+    changed |= strcmp(ver, c->version) != 0 || strcmp(up, c->uptime) != 0 || strcmp(data, c->storage) != 0;
+    strcpy(c->version, ver); strcpy(c->uptime, up); strcpy(c->storage, data);
     return changed;
 }
 
@@ -1036,7 +1043,8 @@ static void render(tg_ui *ui, console_t *c, frame_t *f) {
     } else switch (c->tab) {
     case TAB_HOME:
         build_home(f);
-        head.status = *c->uptime && *c->storage ? strf("%s  ·  %s", c->uptime, c->storage) : *c->uptime ? c->uptime : c->storage;
+        head.status = strf("%s%s%s%s%s", c->version, *c->uptime ? "  ·  " : "", c->uptime,
+                           *c->storage ? "  ·  " : "", c->storage);
         break;
     case TAB_MODS: build_mods(f); break;
     case TAB_LOGS: build_logs(f); break;

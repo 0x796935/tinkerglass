@@ -556,6 +556,7 @@ static void draw_live(tg_ui *ui, const tg_ui_screen *s, pb r) {
 
 static void draw_head(tg_ui *ui, const tg_ui_screen *s, pb c, int px, int pw) {
     int y = c.y + PAD, tend = px + pw;
+    int inset = STYLE(title_from) >> 24 ? 16 : 0;
     if (s->head.note && *s->head.note) {
         int nw = tg_ui_text_width(ui, TG_FONT_STRONG, s->head.note) + 44, nh = 60;
         int nx = tend - nw, ny = y + 34 + (74 - nh) / 2;
@@ -567,14 +568,13 @@ static void draw_head(tg_ui *ui, const tg_ui_screen *s, pb c, int px, int pw) {
     if (s->head.status && *s->head.status) {
         /* half the width at most, or what a short title leaves free */
         int sw = tg_ui_text_width(ui, TG_FONT_SMALL, s->head.status), max = pw / 2;
-        int free = tend - px - (s->head.title ? tg_ui_text_width(ui, TG_FONT_TITLE, s->head.title) : 0) - 22;
-        if (free > max) max = free;
+        int spare = tend - px - (s->head.title ? tg_ui_text_width(ui, TG_FONT_TITLE, s->head.title) : 0) - 2 * inset - 22;
+        if (spare > max) max = spare;
         if (sw > max) sw = max;
         text_fit(ui, TG_FONT_SMALL, tend - sw, y + 54, s->head.status, sw, C_MUTED);
         tend -= sw + 22;
     }
     uint32_t tc = title_band(ui, px, y + 30, tend - px, 80, C_TEXT);
-    int inset = STYLE(title_from) >> 24 ? 16 : 0;
     text_fit(ui, TG_FONT_TITLE, px + inset, y + 34, s->head.title, tend - px - 2 * inset, tc);
     tg_ui_rect(ui, px, y + 115, pw, 1, 0, C_LINE);
 }

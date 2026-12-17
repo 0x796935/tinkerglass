@@ -31,7 +31,9 @@ struct tg_ui {
     int canvas;                      /* tg_ui_open_canvas: drawing only, nothing to present */
     const tg_palette *palette;
     tg_palette pal_buf;
-    int pal_loaded, pal_warned;
+    const tg_style *style;
+    tg_style style_buf;
+    int pal_loaded, style_loaded, pal_warned;   /* loaded: that part came from the palette file */
     long long pal_stamp;
     ui_font font[TG_FONT_COUNT];
     /* buttons */
